@@ -1,0 +1,29 @@
+# Copy to config.toml in the directory you start fedibooru from. Everything is optional;
+# the values shown are the defaults. Restart the server after changing anything.
+
+# name = "Fedibooru"             # shown in the header
+# contact = ""                   # shown on every page, for reports and takedown requests
+# open_signups = true
+# captcha = true
+
+# The highest rating allowed here: "safe", "questionable" or "explicit". It goes for boorus on this server and for
+# what's copied from others. Before raising it, check your host's rules and the law where you are.
+# max_rating = "safe"
+
+# booru_creation = "members"     # or "admins"
+# boorus_per_day = 3             # per member
+# newcomer_uploads = 3           # approved uploads to a booru before someone is no longer reviewed there
+# upload_max_mb = 10             # per picture
+# person_storage_mb = 1000       # for everything one person has uploaded here; 0: no limit
+# booru_storage_mb = 10000       # for each booru; 0: no limit
+# max_tags = 200                 # per post
+
+# Federation needs a real https:// domain. Don't change it once other servers have seen it.
+# base_url = "http://localhost:8000"
+# host = "127.0.0.1"
+# port = 8000
+# db = "fedibooru.db"
+# files = "files"                # the folder for pictures and thumbnails
+# secret = ""                    # set a long random one, or every restart logs everyone out
+# proxy_headers = false          # true behind a reverse proxy
+# allow_private = false          # true only for testing servers on one machine

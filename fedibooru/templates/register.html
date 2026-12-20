@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% from "macros.html" import token %}
+{% block title %}Sign up{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Sign up</h1>
+{% if problem %}<p class="flash bad" role="alert">{{ problem }}</p>{% endif %}
+{% if settings.open_signups %}<form method="post" class="stack">{{ token(csrf) }}
+<label>Username <input name="username" value="{{ username or '' }}" pattern="[A-Za-z0-9_]{2,32}" maxlength="32" autocomplete="username" autocapitalize="off" required><span class="hint">a-z, 0-9 and _. It can't be changed later.</span></label>
+<label>Password <input type="password" name="password" minlength="8" autocomplete="new-password" required><span class="hint">At least 8 characters.</span></label>
+{% if settings.captcha %}<img class="captcha" src="/captcha.png" width="260" height="80" alt="Five letters and numbers to type below"><label>The letters in the picture <input name="answer" autocomplete="off" autocapitalize="characters" required></label>{% endif %}
+<label class="check"><input type="checkbox" name="agree" value="true" required> <span>I agree to <a href="/about">the rules</a></span></label>
+<button>Sign up</button></form>{% else %}<p>This server doesn't take new accounts at the moment.</p>{% endif %}{% endblock %}

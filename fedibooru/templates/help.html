@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Search help{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Finding pictures</h1>
+<p>Type tags with spaces between them. A tag of several words has _ between those: <code>red_hat</code>.</p>
+<div class="scroll"><table>
+<tr><th>Type</th><th>To find</th></tr>
+<tr><td><code>cat red_hat</code></td><td>posts with both tags</td></tr>
+<tr><td><code>cat -red_hat</code></td><td>posts with the first, without the second</td></tr>
+<tr><td><code>~cat ~dog</code></td><td>posts with either</td></tr>
+<tr><td><code>cat*</code></td><td>tags that start with cat</td></tr>
+<tr><td><code>rating:safe</code></td><td>one rating. <code>rating:s</code> is enough</td></tr>
+<tr><td><code>user:bob</code>, <code>fav:bob</code></td><td>what someone uploaded, or has as a favourite. For other servers, <code>user:bob@example.com</code></td></tr>
+<tr><td><code>score:>10</code></td><td>posts with more than 10 favourites. <code>width</code>, <code>height</code> and <code>id</code> work alike, with <code>></code>, <code>>=</code>, <code>&lt;</code> and <code>&lt;=</code></td></tr>
+<tr><td><code>date:>=2026-01-31</code></td><td>posts from that day on</td></tr>
+<tr><td><code>source:example.com</code>, <code>source:none</code></td><td>posts by where they're from</td></tr>
+<tr><td><code>order:score</code></td><td>the most liked first. Also <code>order:old</code>, <code>order:size</code> and <code>order:random</code></td></tr>
+</table></div>
+<p>On a post, the left and right arrow keys go to the posts beside it.</p>
+<h2>Kinds of tags</h2><p>Type <code>artist:name</code>, <code>character:name</code>, <code>series:name</code> or <code>meta:name</code> to say what kind a tag is. You only need to do it once for each tag.</p>{% endblock %}

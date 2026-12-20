@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% from "macros.html" import grid, booru_list %}
+{% block content %}
+{% if not user %}<section class="welcome">
+  <h1>Picture boards, sorted by tags</h1>
+  <p>Start a board for anything and fill it with others. Boards here are part of the Fediverse, so people on other Fedibooru servers can add to yours with the account they already have, and people on Mastodon can follow it.</p>
+  <p>{% if settings.open_signups %}<a class="button" href="/register">Sign up</a> {% endif %}<a href="/posts">Browse every post</a></p>
+</section>{% endif %}
+{% if followed %}<h2>You follow</h2>{{ booru_list(followed) }}{% endif %}
+<h2>Newest pictures</h2>
+{% if posts %}{{ grid(posts, show_booru=true) }}<p><a href="/posts">All posts</a></p>{% else %}<p class="empty">No pictures yet. {% if here_boorus %}Open a booru and add the first one.{% else %}<a href="/new-booru">Start the first booru.</a>{% endif %}</p>{% endif %}
+{% if here_boorus %}<h2>Boorus here</h2>{{ booru_list(here_boorus) }}{% endif %}
+<p><a class="button" href="/new-booru">Start a booru</a> <a href="/boorus">Find others</a></p>
+{% endblock %}

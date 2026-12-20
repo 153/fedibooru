@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% from "macros.html" import log_list %}
+{% block title %}Moderation log{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Moderation log</h1>{{ log_list(rows, true) }}{% endblock %}

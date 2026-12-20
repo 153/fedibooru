@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% from "macros.html" import booru_list %}
+{% block title %}Boorus{% endblock %}
+{% block content %}<h1>Boorus</h1>
+<form method="get" class="inline-form"><label>Open one by its address <input name="address" placeholder="!name@server" autocapitalize="off" required></label><button>Open</button></form>
+<h2>On this server</h2>{% if here_boorus %}{{ booru_list(here_boorus) }}{% else %}<p class="empty">None yet.</p>{% endif %}<p><a class="button" href="/new-booru">Start a booru</a></p>
+<h2>On other servers</h2>{% if elsewhere %}{{ booru_list(elsewhere) }}{% else %}<p class="empty">This server hasn't met any yet. Open one by its address above.</p>{% endif %}{% endblock %}

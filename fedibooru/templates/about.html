@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}About {{ settings.name }}{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>About {{ settings.name }}</h1>
+<p>This server hosts boorus: picture boards where everything is found by its tags. Any member can start one. Boorus are part of the Fediverse, so people on other servers can follow them and add to them.</p>
+<h2>Rules of this server</h2>
+<ul><li>Sexual content involving minors is forbidden, drawn or not. It's removed, and the picture and account are banned.</li>
+<li>Nothing that's illegal, and no intimate pictures of people who haven't agreed to it.</li>
+<li>Posts here can be rated up to <strong>{{ settings.max_rating }}</strong>. Choose the rating honestly.</li>
+<li>Each booru has rules of its own besides these.</li></ul>
+<h2>Asking for something to be removed</h2>
+<p>Every post has a Report link, and you don't need an account to use it.{% if settings.contact %} You can also write to {{ settings.contact }}.{% endif %}</p>
+<h2>What other servers get</h2>
+<p>Posts, tags and comments are public and are copied to servers that follow a booru. When something is removed here, they're asked to remove it too, but nobody can make them.</p>
+<p>It runs on fedibooru {{ version }}, which is in the public domain.</p>{% endblock %}

@@ -1,0 +1,479 @@
+"""The pages people browse: boorus, posts, tags and people."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from .. import boorus, comments, files, posts, ratelimit, reports, search, tags, urls
+from ..accounts import find_handle
+from ..ap import remote, serialize, wants_activitypub
+from ..ap.remote import FetchError
+from ..ap.routes import ap, comment_response, tombstone
+from ..config import settings
+from ..db import get_db
+from ..errors import ServiceError
+from ..models import Booru, Comment, LogEntry, Post, Proposal, Tag, TagChange, User
+from .deps import FORM, address, current_user, flash, link_to, render, require_user, safe_path
+
+log = logging.getLogger("fedibooru")
+router = APIRouter()
+FOREVER = {"Cache-Control": "public, max-age=31536000, immutable"}
+
+
+def go(path: str) -> RedirectResponse:
+    return RedirectResponse(path, status_code=303)
+
+
+def _may_fetch(request: Request, user: User | None) -> None:
+    """Opening things this server doesn't have yet makes it ask others, so that has a limit."""
+    limiter, key = (ratelimit.fetches_member, (user.id,)) if user else (ratelimit.fetches_guest, (address(request),))
+    if not limiter.allow(key):
+        raise ServiceError("You've opened many things from other servers in a short time. Try again later" +
+                           ("." if user else ", or log in."), 429)
+
+
+def booru_at(request: Request, db: Session, user: User | None, handle: str) -> Booru:
+    name, _, domain = handle.strip().lower().lstrip("!").partition("@")
+    domain = domain or settings.domain
+    booru = boorus.find(db, f"{name}@{domain}")
+    if domain == settings.domain:
+        if booru is None:
+            raise ServiceError(f"There's no booru called !{name} here.", 404)
+        if booru.deleted:
+            raise ServiceError("This booru has been deleted.", 410)
+        return booru
+    if remote.is_blocked(db, domain):
+        raise ServiceError(f"This server has blocked {domain}.", 403)
+    if booru is None or booru.deleted or remote.is_stale(db, booru, booru.synced_at):
+        _may_fetch(request, user)
+        try:
+            booru = remote.get_booru(db, name, domain)
+            if remote.reachable(domain) and remote.is_stale(db, booru, booru.synced_at):
+                remote.copy_page(db, booru, 1)
+        except FetchError as e:
+            db.rollback()
+            booru = boorus.find(db, f"{name}@{domain}")
+            if booru is None or booru.deleted:
+                raise ServiceError(f"Couldn't open !{name}@{domain}. {e}", 404) from None
+            log.info("showing a copy of %s: %s", booru.address, e)
+    return booru
+
+
+def post_at(request: Request, db: Session, user: User | None, handle: str, number: int, fresh: bool = False) -> Post:
+    booru = booru_at(request, db, user, handle)
+    post = posts.get(db, booru, number)
+    if not booru.local and remote.reachable(booru.domain) and (
+            post is None or (fresh and post.status == "live" and remote.is_stale(db, booru, post.fetched_at))):
+        _may_fetch(request, user)
+        try:
+            post = remote.fetch_post(db, booru, number)
+        except FetchError as e:
+            db.rollback()
+            log.info("couldn't fetch %s/%s: %s", booru.address, number, e)
+            post = posts.get(db, booru, number)
+    if post is None:
+        raise ServiceError("There's no such post, or this server doesn't show it.", 404)
+    if post.status == "removed":
+        raise ServiceError("This post has been removed." + (f" {post.reason}" if post.reason not in ("", "admin") else ""), 410)
+    if not posts.can_see(db, user, post):
+        raise ServiceError("This post is waiting for a moderator.", 404)
+    return post
+
+
+# ---- pictures --------------------------------------------------------------------------------------------
+
+
+def _file(path: Path, media_type: str, public: bool) -> FileResponse:
+    if not path.is_file():
+        raise HTTPException(404, "There's no such picture.")
+    return FileResponse(path, media_type=media_type, headers=FOREVER if public else {"Cache-Control": "private, no-store"})
+
+
+@router.get("/file/{sha256}.{ext}")
+def picture(sha256: str, ext: str, user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    """A picture posted here. Other servers link to it too."""
+    found = db.scalars(select(Post).join(Booru, Post.booru_id == Booru.id).where(
+        Post.sha256 == sha256, Post.ext == ext, Booru.local, Post.status != "removed")).all()
+    public = any(p.status == "live" for p in found)
+    if not public and not any(posts.can_see(db, user, p) for p in found):
+        raise HTTPException(404, "There's no such picture.")
+    return _file(files.path(sha256, ext), files.MEDIA_TYPES[ext], public)
+
+
+@router.get("/thumb/{post_id}")
+def thumb(post_id: int, user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    post = db.get(Post, post_id)
+    if post is None or not posts.can_see(db, user, post):
+        raise HTTPException(404, "There's no such picture.")
+    path = files.thumb_path(post.thumb_key)
+    if not post.booru.local and not path.is_file() and not remote.fetch_thumb(db, post):
+        raise HTTPException(404, "Its server couldn't be reached.")
+    response = _file(path, "image/webp", post.status == "live")
+    if not post.booru.local:
+        response.headers["Cache-Control"] = "public, max-age=3600"      # its picture may be replaced
+    return response
+
+
+@router.get("/logo/{name}")
+def logo(name: str, db: Session = Depends(get_db)):
+    if db.scalar(select(Booru.id).where(Booru.local, Booru.logo == name)) is None:
+        raise HTTPException(404, "There's no such picture.")
+    return _file(files.logo_path(name), "image/webp", True)
+
+
+# ---- the front page and searching everything ---------------------------------------------------------------
+
+
+@router.get("/")
+def front(request: Request, user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    found, _ = search.find(db, "", None, user, size=18)
+    return render(request, "front.html", user, here_boorus=boorus.directory(db, True)[:12], followed=boorus.followed(db, user), posts=found)
+
+
+@router.get("/posts")
+def all_posts(request: Request, q: str = "", page: int = 1, user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    if q.strip().startswith("!") and "@" in q:
+        return go(f"/b/{q.strip().lstrip('!')}")
+    page = min(max(page, 1), 1000)
+    found, total = search.find(db, q, None, user, page)
+    return render(request, "posts.html", user, booru=None, posts=found, total=total, page=page, q=q, side=search.tags_among(db, found))
+
+
+@router.get("/boorus")
+def directory(request: Request, address: str = "", user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    if address.strip():
+        return go(f"/b/{address.strip().lstrip('!')}")
+    return render(request, "boorus.html", user, here_boorus=boorus.directory(db, True), elsewhere=boorus.directory(db, False))
+
+
+@router.get("/about")
+def about(request: Request, user: User | None = Depends(current_user)):
+    return render(request, "about.html", user)
+
+
+@router.get("/help")
+def help_page(request: Request, user: User | None = Depends(current_user)):
+    return render(request, "help.html", user)
+
+
+@router.get("/api/tags")
+def suggest(q: str = "", booru: str = "", db: Session = Depends(get_db)):
+    where = boorus.find(db, booru) if booru else None
+    return JSONResponse(tags.suggest(db, where, q[:100]))
+
+
+# ---- people ----------------------------------------------------------------------------------------------
+
+
+@router.get("/u/{handle}")
+def person(request: Request, handle: str, user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    who = find_handle(db, handle)
+    if wants_activitypub(request.headers.get("accept")):
+        if who is None or not who.local:
+            raise HTTPException(404, "Nobody here by that name")
+        return tombstone(who.ap_id) if who.deleted else ap(serialize.user_actor(who))
+    if who is None or who.deleted:
+        raise ServiceError("This server doesn't know anyone by that name.", 404)
+    uploads, total = search.find(db, f"user:{who.username}@{who.domain}", None, user, size=24)
+    favourites, likes = search.find(db, f"fav:{who.username}@{who.domain}", None, user, size=12)
+    return render(request, "person.html", user, who=who, uploads=uploads, total=total, favourites=favourites, likes=likes)
+
+
+# ---- starting a booru --------------------------------------------------------------------------------------
+
+
+@router.get("/new-booru")
+def new_booru_page(request: Request, user: User = Depends(require_user)):
+    return render(request, "new_booru.html", user)
+
+
+@router.post("/new-booru", dependencies=FORM)
+def new_booru(request: Request, name: str = Form(""), title: str = Form(""), description: str = Form(""),
+              upload_policy: str = Form("review"), max_rating: str = Form("safe"), user: User = Depends(require_user),
+              db: Session = Depends(get_db)):
+    try:
+        booru = boorus.create(db, user, name, title, description, upload_policy, max_rating)
+    except ServiceError as e:
+        db.rollback()
+        return render(request, "new_booru.html", user, status=e.status, problem=e.message, form=dict(
+            name=name, title=title, description=description, upload_policy=upload_policy, max_rating=max_rating))
+    flash(request, f"{booru.title} is ready. Add the first picture!")
+    return go(f"{booru.path}/upload")
+
+
+# ---- a booru ------------------------------------------------------------------------------------------------
+
+
+@router.get("/b/{handle}")
+def booru_page(request: Request, handle: str, q: str = "", page: int = 1, user: User | None = Depends(current_user),
+               db: Session = Depends(get_db)):
+    if wants_activitypub(request.headers.get("accept")):
+        booru = db.scalar(select(Booru).where(Booru.local, Booru.name == handle.lower()))
+        if booru is None:
+            raise HTTPException(404, "There's no such booru here")
+        return tombstone(booru.ap_id) if booru.deleted else ap(serialize.booru_actor(booru))
+    booru = booru_at(request, db, user, handle)
+    page = min(max(page, 1), 100_000)
+    found, total = search.find(db, q, booru, user, page)
+    return render(request, "posts.html", user, booru=booru, posts=found, total=total, page=page, q=q,
+                  side=search.tags_among(db, found), follow=boorus.following(db, user, booru),
+                  moderates=boorus.moderates(db, user, booru))
+
+
+@router.get("/b/{handle}/about")
+def booru_about(request: Request, handle: str, user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    rows = db.scalars(select(LogEntry).where(LogEntry.booru_id == booru.id).order_by(LogEntry.id.desc()).limit(50)).all()
+    return render(request, "booru_about.html", user, booru=booru, rows=rows, moderates=boorus.moderates(db, user, booru),
+                  moderators=[r.user for r in boorus.people(db, booru) if r.role == "moderator"])
+
+
+@router.get("/b/{handle}/tags")
+def booru_tags(request: Request, handle: str, q: str = "", kind: str = "", page: int = 1, user: User | None = Depends(current_user),
+               db: Session = Depends(get_db)):
+    booru, size, page = booru_at(request, db, user, handle), 100, max(page, 1)
+    query = select(Tag).where(Tag.booru_id == booru.id, Tag.count > 0)
+    if kind in tags.TYPES:
+        query = query.where(Tag.type == kind)
+    if name := tags.clean_name(q):
+        query = query.where(Tag.name.contains(name, autoescape=True))
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    rows = db.scalars(query.order_by(Tag.count.desc(), Tag.name).limit(size).offset(size * (page - 1))).all()
+    return render(request, "tags.html", user, booru=booru, rows=rows, q=q, kind=kind, page=page, total=total, size=size)
+
+
+@router.post("/b/{handle}/follow", dependencies=FORM)
+def follow(request: Request, handle: str, action: str = Form("follow"), user: User = Depends(require_user), db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    boorus.follow(db, user, booru) if action == "follow" else boorus.unfollow(db, user, booru)
+    return go(booru.path)
+
+
+@router.get("/b/{handle}/upload")
+def upload_page(request: Request, handle: str, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    boorus.may_upload(db, user, booru)
+    return render(request, "upload.html", user, booru=booru, newcomer=booru.local and not boorus.known(db, user, booru))
+
+
+@router.post("/b/{handle}/upload", dependencies=FORM)
+def upload(request: Request, handle: str, picture: UploadFile = File(...), tag_text: str = Form("", alias="tags"), rating: str = Form(""),
+           source: str = Form(""), description: str = Form(""), user: User = Depends(require_user), db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    try:
+        made = posts.upload(db, user, booru, picture.file.read(settings.upload_max_bytes + 1), tag_text, rating, source, description)
+    except ServiceError as e:
+        db.rollback()
+        return render(request, "upload.html", user, status=e.status, booru=booru, problem=e.message,
+                      form=dict(tags=tag_text, rating=rating, source=source, description=description))
+    if isinstance(made, Proposal):
+        flash(request, f"Your picture is on its way to {booru.domain}.")
+        return go("/sent")
+    if made.status == "held":
+        flash(request, "Thank you! A moderator looks at newcomers' posts before they're shown.")
+    return go(made.path)
+
+
+# ---- running a booru -----------------------------------------------------------------------------------------
+
+
+def moderated(request: Request, db: Session, user: User, handle: str) -> Booru:
+    booru = booru_at(request, db, user, handle)
+    boorus.must_moderate(db, user, booru)
+    return booru
+
+
+@router.get("/b/{handle}/settings")
+def booru_settings_page(request: Request, handle: str, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    booru = moderated(request, db, user, handle)
+    return render(request, "booru_settings.html", user, booru=booru, people=boorus.people(db, booru), used=posts.used(db, Post.booru_id == booru.id))
+
+
+@router.post("/b/{handle}/settings", dependencies=FORM)
+def booru_settings(request: Request, handle: str, title: str = Form(""), description: str = Form(""), rules: str = Form(""),
+                   accent: str = Form(""), max_rating: str = Form("safe"), upload_policy: str = Form("review"),
+                   comment_policy: str = Form("anyone"), listed: bool = Form(False), drop_logo: bool = Form(False),
+                   logo: UploadFile | None = File(None), user: User = Depends(require_user), db: Session = Depends(get_db)):
+    booru = moderated(request, db, user, handle)
+    boorus.update(db, user, booru, logo.file.read(2_000_001) if logo and logo.filename else None, drop_logo, title=title,
+                  description=description, rules=rules, accent=accent, max_rating=max_rating, upload_policy=upload_policy,
+                  comment_policy=comment_policy, listed=listed)
+    flash(request, "Saved.")
+    return go(f"{booru.path}/settings")
+
+
+@router.post("/b/{handle}/role", dependencies=FORM)
+def set_role(request: Request, handle: str, who: str = Form(""), role: str = Form(""), user: User = Depends(require_user),
+             db: Session = Depends(get_db)):
+    booru, person = moderated(request, db, user, handle), find_handle(db, who)
+    if person is None or person.deleted:
+        raise ServiceError("This server doesn't know anyone by that name.", 404)
+    boorus.set_role(db, user, booru, person, role)
+    flash(request, "Saved.")
+    return go(f"{booru.path}/settings#people")
+
+
+@router.post("/b/{handle}/delete", dependencies=FORM)
+def delete_booru(request: Request, handle: str, confirm: str = Form(""), user: User = Depends(require_user), db: Session = Depends(get_db)):
+    booru = moderated(request, db, user, handle)
+    if confirm.strip().lower() != booru.name:
+        raise ServiceError("To delete this booru, type its name.")
+    boorus.delete_booru(db, user, booru)
+    flash(request, "The booru and its pictures are deleted.")
+    return go("/")
+
+
+@router.get("/b/{handle}/review")
+def review_page(request: Request, handle: str, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    booru = moderated(request, db, user, handle)
+    held = posts.waiting(db, booru)
+    return render(request, "review.html", user, booru=booru, posts=held, tags_of={p.id: tags.of(db, p) for p in held},
+                  comments=comments.waiting(db, booru))
+
+
+# ---- a post ----------------------------------------------------------------------------------------------------
+
+
+@router.get("/b/{handle}/{number:int}")
+def post_page(request: Request, handle: str, number: int, q: str = "", user: User | None = Depends(current_user),
+              db: Session = Depends(get_db)):
+    if wants_activitypub(request.headers.get("accept")):
+        booru = db.scalar(select(Booru).where(Booru.local, Booru.name == handle.lower()))
+        post = posts.get(db, booru, number) if booru else None
+        if post is None or post.status == "held":
+            raise HTTPException(404, "There's no such post")
+        return tombstone(post.ap_id) if post.status == "removed" else ap(serialize.post_object(db, post))
+    post = post_at(request, db, user, handle, number, fresh=True)
+    booru, highest = post.booru, search.seen_by(user)
+    found = tags.of(db, post)
+    if post.rating not in highest and not (user and (post.uploader_id == user.id or boorus.moderates(db, user, booru))):
+        return render(request, "gate.html", user, status=403 if user else 401, booru=booru, post=post)
+    newer, older = search.beside(db, post, q, user) if post.status == "live" else (None, None)
+    waiting = list(db.scalars(select(Proposal).where(Proposal.post_id == post.id, Proposal.author_id == user.id, Proposal.kind == "tags",
+                                                     Proposal.status == "sending"))) if user and not booru.local else []
+    return render(request, "post.html", user, booru=booru, post=post, tags=found, typed=tags.typed(found), q=q, newer=newer,
+                  older=older, comments=comments.on(db, post, user), favourite=posts.is_favourite(db, user, post),
+                  moderates=boorus.moderates(db, user, booru), can_remove=posts.can_remove(db, user, post), waiting=waiting,
+                  describes=bool(user) and (not booru.local or posts.may_describe(db, user, post)),
+                  alt=f"Post {post.number}: " + ", ".join(t.name.replace("_", " ") for t in found[:30]))
+
+
+@router.post("/b/{handle}/{number:int}/edit", dependencies=FORM)
+def edit(request: Request, handle: str, number: int, tag_text: str = Form("", alias="tags"), before: str = Form(""),
+         rating: str = Form(""), source: str | None = Form(None), description: str | None = Form(None), q: str = Form(""),
+         user: User = Depends(require_user), db: Session = Depends(get_db)):
+    post = post_at(request, db, user, handle, number)
+    sent = posts.edit(db, user, post, tag_text, before, rating or post.rating, post.source if source is None else source,
+                      post.description if description is None else description)
+    flash(request, f"Your changes are on their way to {post.booru.domain}." if sent else "Saved.")
+    return go(link_to(post.path, q=q))
+
+
+@router.post("/b/{handle}/{number:int}/favourite", dependencies=FORM)
+def favourite(request: Request, handle: str, number: int, action: str = Form("add"), q: str = Form(""),
+              user: User = Depends(require_user), db: Session = Depends(get_db)):
+    post = post_at(request, db, user, handle, number)
+    posts.favourite(db, user, post) if action == "add" else posts.unfavourite(db, user, post)
+    return go(link_to(post.path, q=q))
+
+
+@router.post("/b/{handle}/{number:int}/comment", dependencies=FORM)
+def comment(request: Request, handle: str, number: int, text: str = Form(""), reply_to: str = Form(""),
+            user: User = Depends(require_user), db: Session = Depends(get_db)):
+    post = post_at(request, db, user, handle, number)
+    made = comments.write(db, user, post, text, reply_to or None)
+    if made.status == "held":
+        flash(request, "Thank you! A moderator looks at newcomers' first comment before it's shown.")
+    return go(f"{post.path}#c{made.id}")
+
+
+@router.get("/b/{handle}/{number:int}/report")
+def report_page(request: Request, handle: str, number: int, comment: int | None = None, user: User | None = Depends(current_user),
+                db: Session = Depends(get_db)):
+    post = post_at(request, db, user, handle, number)
+    return render(request, "report.html", user, booru=post.booru, post=post, comment=comment)
+
+
+@router.post("/b/{handle}/{number:int}/report", dependencies=FORM)
+def report(request: Request, handle: str, number: int, kind: str = Form(""), text: str = Form(""), comment: int | None = Form(None),
+           user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    """No account needed: whoever is in a picture may not have one."""
+    post = post_at(request, db, user, handle, number)
+    if not ratelimit.reports.allow((address(request),)):
+        raise ServiceError("You've sent many reports in a short time. Try again in an hour.", 429)
+    about = db.get(Comment, comment) if comment else None
+    reports.add(db, post, kind, text, user, about if about is not None and about.post_id == post.id else None)
+    flash(request, "Thank you. The moderators and the server's admins will look at it.")
+    return go(post.booru.path)
+
+
+@router.post("/b/{handle}/{number:int}/approve", dependencies=FORM)
+def approve(request: Request, handle: str, number: int, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    post = post_at(request, db, user, handle, number)
+    posts.approve(db, user, post)
+    return go(f"{post.booru.path}/review")
+
+
+@router.post("/b/{handle}/{number:int}/remove", dependencies=FORM)
+def remove(request: Request, handle: str, number: int, reason: str = Form(""), ban: str = Form(""), back: str = Form(""),
+           user: User = Depends(require_user), db: Session = Depends(get_db)):
+    post = post_at(request, db, user, handle, number)
+    posts.remove(db, user, post, reason, ban)
+    flash(request, "The post is removed." if post.status == "removed" else f"{post.booru.domain} has been asked to remove it.")
+    return go(safe_path(back) if back else post.booru.path)
+
+
+@router.post("/b/{handle}/{number:int}/lock", dependencies=FORM)
+def lock(request: Request, handle: str, number: int, locked: bool = Form(False), user: User = Depends(require_user),
+         db: Session = Depends(get_db)):
+    post = post_at(request, db, user, handle, number)
+    posts.lock(db, user, post, locked)
+    return go(post.path)
+
+
+@router.get("/b/{handle}/{number:int}/history")
+def history(request: Request, handle: str, number: int, user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    post = post_at(request, db, user, handle, number)
+    if not post.booru.local:
+        return RedirectResponse(f"{post.ap_id}/history")
+    return render(request, "history.html", user, booru=post.booru, post=post, rows=posts.history(db, post))
+
+
+@router.post("/b/{handle}/{number:int}/undo", dependencies=FORM)
+def undo(request: Request, handle: str, number: int, change: int = Form(0), user: User = Depends(require_user),
+         db: Session = Depends(get_db)):
+    post, row = post_at(request, db, user, handle, number), db.get(TagChange, change)
+    if row is None or row.post_id != post.id:
+        raise ServiceError("There's no such change.", 404)
+    posts.undo(db, user, row)
+    return go(f"{post.path}/history")
+
+
+# ---- comments ----------------------------------------------------------------------------------------------------
+
+
+@router.get("/comment/{token}")
+def comment_at(request: Request, token: str, db: Session = Depends(get_db)) -> Response:
+    """A comment by someone here, which may be on a post elsewhere."""
+    row = db.scalar(select(Comment).where(Comment.ap_id == f"{urls.base()}/comment/{token}"))
+    if row is None or (row.status == "held" and row.post.booru.local):
+        raise HTTPException(404, "There's no such comment.")
+    if wants_activitypub(request.headers.get("accept")):
+        return comment_response(row)
+    return go(f"{row.post.path}#c{row.id}")
+
+
+@router.post("/comments/{comment_id}/{action}", dependencies=FORM)
+def moderate_comment(comment_id: int, action: str, back: str = Form(""), user: User = Depends(require_user), db: Session = Depends(get_db)):
+    row = db.get(Comment, comment_id)
+    if row is None or action not in ("approve", "remove"):
+        raise HTTPException(404, "There's no such comment.")
+    comments.approve(db, user, row) if action == "approve" else comments.remove(db, user, row)
+    return go(safe_path(back) if back else row.post.path)
+

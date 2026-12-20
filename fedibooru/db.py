@@ -1,0 +1,87 @@
+"""The SQLite database.
+
+Schema changes: raise SCHEMA_VERSION and add a function to MIGRATIONS that takes a connection
+from the version before to the new one. A database is copied before it's upgraded.
+"""
+
+from __future__ import annotations
+
+import logging
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+from typing import Callable, Iterator
+
+from sqlalchemy import create_engine, event, inspect
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+from .config import settings
+
+log = logging.getLogger("fedibooru")
+
+SCHEMA_VERSION = 1
+MIGRATIONS: dict[int, Callable] = {}
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+# No limit on connections: one request may use two, so with a limit, enough requests at once could each
+# hold one and wait forever for another. The number of request threads keeps it in bounds.
+engine = create_engine(f"sqlite:///{settings.db}", connect_args={"check_same_thread": False, "timeout": 30},
+                       max_overflow=-1)
+
+
+@event.listens_for(engine, "connect")
+def _pragmas(conn, _record):
+    cur = conn.cursor()
+    cur.execute("PRAGMA journal_mode=WAL")
+    cur.execute("PRAGMA foreign_keys=ON")
+    cur.execute("PRAGMA busy_timeout=30000")
+    cur.close()
+
+
+SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+
+def backup() -> Path:
+    target = Path(f"{settings.db}.backup-{datetime.now():%Y%m%d-%H%M%S}")
+    src, dst = sqlite3.connect(settings.db), sqlite3.connect(target)
+    try:
+        src.backup(dst)
+    finally:
+        src.close()
+        dst.close()
+    return target
+
+
+def init_db() -> None:
+    from . import models  # noqa: F401  (register the tables)
+
+    with engine.connect() as conn:
+        version = conn.exec_driver_sql("PRAGMA user_version").scalar() or 0
+        new = not inspect(conn).get_table_names()
+        conn.rollback()
+    if version > SCHEMA_VERSION:
+        raise SystemExit("fedibooru: this database was used by a newer version of fedibooru. Upgrade fedibooru.")
+    if new:
+        Base.metadata.create_all(engine)
+        with engine.begin() as conn:
+            conn.exec_driver_sql(f"PRAGMA user_version={SCHEMA_VERSION}")
+        return
+    if version < SCHEMA_VERSION:
+        log.info("Copied the database to %s before upgrading it", backup())
+        for step in range(version + 1, SCHEMA_VERSION + 1):
+            with engine.begin() as conn:
+                MIGRATIONS[step](conn)
+                conn.exec_driver_sql(f"PRAGMA user_version={step}")
+
+
+def get_db() -> Iterator[Session]:
+    """FastAPI dependency: one session per request."""
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()

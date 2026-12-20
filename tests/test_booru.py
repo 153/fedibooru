@@ -1,0 +1,377 @@
+"""One server, through its pages."""
+
+import io
+import itertools
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+from sqlalchemy import select
+
+from conftest import csrf_of, picture
+from fedibooru import files, posts, search, tags
+from fedibooru.app import app
+from fedibooru.config import settings
+from fedibooru.db import SessionLocal
+from fedibooru.errors import ServiceError
+from fedibooru.models import Booru, Comment, Post, Report, Tag, TagChange, User
+
+_n = itertools.count(1)
+
+
+class Person:
+    def __init__(self, name=None):
+        self.name = name or f"person{next(_n)}"
+        self.c = TestClient(app, follow_redirects=False)
+        self.c.__enter__()
+        if name != "guest":
+            assert self.post("/register", page="/register", username=self.name, password="correct horse", agree="true").status_code == 303
+
+    def get(self, path, status=200):
+        r = self.c.get(path, follow_redirects=True)
+        assert r.status_code == status, (path, r.status_code, r.text[-1500:])
+        return r.text
+
+    def post(self, path, page="/help", files=None, **data):
+        data["csrf"] = csrf_of(self.c.get(page, follow_redirects=True).text)
+        return self.c.post(path, data=data, files=files)
+
+    def booru(self, name=None, policy="anyone", rating="explicit"):
+        name = name or f"booru{next(_n)}"
+        assert self.post("/new-booru", name=name, title=name.title(), upload_policy=policy, max_rating=rating).status_code == 303
+        return name
+
+    def upload(self, booru, tags="", rating="safe", data=None, status=303, **more):
+        r = self.post(f"/b/{booru}/upload", tags=tags, rating=rating, files={"picture": ("x.png", data or picture(), "image/png")}, **more)
+        assert r.status_code == status, r.text[-1500:]
+        return r.headers.get("location") if status == 303 else r.text
+
+    def edit(self, path, now, before, **more):
+        return self.post(f"{path}/edit", tags=now, before=before, **more)
+
+    def wants(self, rating):
+        assert self.post("/settings/view", rating=rating, adult="true").status_code == 303
+
+
+@pytest.fixture(scope="module")
+def admin():
+    return Person("root_person")
+
+
+@pytest.fixture
+def ann(admin):
+    return Person()
+
+
+@pytest.fixture
+def bob(admin):
+    return Person()
+
+
+@pytest.fixture
+def guest(admin):
+    return Person("guest")
+
+
+def load(path):
+    booru, number = re.match(r"/b/(\w+)/(\d+)", path).groups()
+    with SessionLocal() as db:
+        b = db.scalar(select(Booru).where(Booru.name == booru))
+        post = posts.get(db, b, int(number))
+        assert post.booru and post.uploader               # load them while there's a session
+        return post, tags.names_of(db, post)
+
+
+def found(booru, text, user=None):
+    with SessionLocal() as db:
+        b = db.scalar(select(Booru).where(Booru.name == booru)) if booru else None
+        who = db.scalar(select(User).where(User.username == user)) if user else None
+        return [p.number for p in search.find(db, text, b, who)[0]]
+
+
+def count(booru, name):
+    with SessionLocal() as db:
+        return db.scalar(select(Tag.count).join(Booru, Tag.booru_id == Booru.id).where(Booru.name == booru, Tag.name == name))
+
+
+def test_every_page_opens(admin, ann, guest):
+    b = ann.booru()
+    path = ann.upload(b, "cat artist:mei", description="see >>1 and https://example.com/x.", source="https://example.com/a")
+    ann.post(f"{path}/comment", text="hello <b>there</b>")
+    for who in (admin, ann, guest):
+        for page in ("/", "/posts", "/posts?q=cat", "/boorus", "/about", "/help", "/log", f"/b/{b}", f"/b/{b}?q=cat", f"/b/{b}/about",
+                     f"/b/{b}/tags", path, f"{path}?q=cat", f"{path}/history", f"{path}/report", f"/u/{ann.name}", "/static/site.js"):
+            who.get(page)
+    for page in ("/settings", "/sent", "/reports", "/new-booru", f"/b/{b}/upload", f"/b/{b}/settings", f"/b/{b}/review"):
+        ann.get(page)
+        assert guest.c.get(page).status_code == 303
+    admin.get("/admin")
+    ann.get("/admin", 403)
+    guest.get("/nothing", 404)
+    guest.get("/b/nothing", 404)
+    guest.get(f"/b/{b}/999", 404)
+    html = guest.get(path)
+    assert "hello &lt;b&gt;there&lt;/b&gt;" in html and f'href="/b/{b}/1"' in html and 'href="https://example.com/x"' in html
+
+
+def test_upload_and_files(ann, guest):
+    b, data = ann.booru(), picture()
+    path = ann.upload(b, "Red_Hat  cat,cat", data=data)
+    post, names = load(path)
+    assert names == ["cat", "red_hat"] and (post.width, post.height) == (64, 48) and post.status == "live"
+    r = guest.c.get(post.file_src)
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png" and "immutable" in r.headers["cache-control"]
+    assert guest.c.get(post.thumb_src).headers["content-type"] == "image/webp"
+    assert "already here" in ann.upload(b, data=data, status=409)
+    assert "this server can read" in ann.upload(b, data=b"<svg onload=alert(1)>", status=400)
+    other = ann.booru()
+    second = ann.upload(other, data=data)                         # one file, two posts
+    ann.post(f"{path}/remove")
+    assert guest.c.get(post.file_src).status_code == 200
+    ann.post(f"{second}/remove")
+    assert guest.c.get(post.file_src).status_code == 404 and not files.path(post.sha256, "png").exists()
+    guest.get(path, 410)
+    ann.upload(b, rating="", status=400)
+    assert load(ann.upload(b))[1] == ["tagme"]
+
+
+@pytest.mark.parametrize("kind", ["JPEG", "PNG", "WEBP"])
+def test_private_details_are_removed(kind):
+    exif = Image.Exif()
+    exif[0x010F] = "SecretCamera"
+    exif.get_ifd(0x8825)[1] = "N"
+    data = picture(kind, exif=exif)
+    assert b"SecretCamera" in data
+    clean = files.read(data)
+    assert b"SecretCamera" not in clean.data
+    a, b = (Image.open(io.BytesIO(d)).convert("RGB").tobytes() for d in (data, clean.data))
+    assert a == b                                                 # and the picture is as it was
+    assert files.read(clean.data).sha256 == clean.sha256          # doing it again changes nothing
+
+
+def test_turned_jpeg_and_animation():
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    clean = files.read(picture("JPEG", size=(60, 40), exif=exif))
+    assert (clean.width, clean.height) == (40, 60)
+    buf = io.BytesIO()
+    frames = [Image.new("RGB", (20, 20), c) for c in ("red", "blue")]
+    frames[0].save(buf, "GIF", save_all=True, append_images=frames[1:])
+    assert Image.open(io.BytesIO(files.read(buf.getvalue()).data)).n_frames == 2
+    for bad in (b"", b"GIF89a", b"not a picture", picture()[:60]):
+        with pytest.raises(ServiceError):
+            files.read(bad)
+
+
+def test_search(ann, bob):
+    b = ann.booru()
+    for text, rating in (("cat hat", "safe"), ("cat red_hat", "safe"), ("dog", "questionable"), ("artist:mei cat", "explicit")):
+        ann.upload(b, text, rating, source="https://example.com/1" if text == "dog" else "")
+    ann.wants("explicit")
+    bob.post(f"/b/{b}/1/favourite", action="add")
+    me = ann.name
+    assert found(b, "", me) == [4, 3, 2, 1] and found(b, "") == [2, 1]
+    for text, numbers in {
+        "cat": [4, 2, 1], "cat -hat": [4, 2], "~hat ~dog": [3, 1], "*hat": [2, 1], "cat *hat": [2, 1], "-cat": [3], "cat nothing": [],
+        "rating:q": [3], "-rating:safe": [4, 3], "artist:mei": [4], "mei": [4], "score:>0": [1], "score:0": [4, 3, 2], "id:<=2": [2, 1],
+        "width:64": [4, 3, 2, 1], "width:>64": [], "order:old cat": [1, 2, 4], "source:none": [4, 2, 1], "source:example.com": [3],
+        f"user:{me}": [4, 3, 2, 1], "user:nobody": [], f"fav:{bob.name}": [1], "date:>2100-01-01": [], "date:>=2020-01-01 dog": [3],
+        "CAT": [4, 2, 1], "r*_h*": [2], "date:rubbish": [], "%": [], "' OR 1=1": [],
+    }.items():
+        assert found(b, text, me) == numbers, text
+    assert found(b, "cat order:score", me)[0] == 1 and sorted(found(b, "order:random", me)) == [1, 2, 3, 4]
+    ann.post("/settings/view", rating="explicit", hidden_tags="Dog")
+    assert found(b, "", me) == [4, 2, 1] and found(b, "dog", me) == [3]
+    assert [t["name"] for t in ann.c.get(f"/api/tags?q=hat&booru={b}").json()] == ["hat", "red_hat"]
+
+
+def test_neighbours_and_pages(ann, guest):
+    b = ann.booru()
+    for i in range(1, 46):
+        ann.upload(b, "even" if i % 2 == 0 else "odd")
+    html = guest.get(f"/b/{b}/5?q=odd")
+    assert f'rel="prev" href="/b/{b}/7?q=odd"' in html and f'rel="next" href="/b/{b}/3?q=odd"' in html
+    assert guest.get(f"/b/{b}").count("<img") == 42 and guest.get(f"/b/{b}?page=2").count("<img") == 3
+    assert 'aria-current="page">2<' in guest.get(f"/b/{b}?page=2")
+
+
+def test_tagging_by_two_people_at_once(ann, bob):
+    b = ann.booru()
+    path = ann.upload(b, "cat sleepy")
+    ann.edit(path, "cat sleepy hat", "cat sleepy")
+    bob.edit(path, "cat box", "cat sleepy")                       # from before ann's change
+    assert load(path)[1] == ["box", "cat", "hat"]
+    assert (count(b, "cat"), count(b, "sleepy"), count(b, "hat")) == (1, 0, 1)
+    bob.edit(path, "", "cat hat box")
+    assert load(path)[1] == ["tagme"]
+    with SessionLocal() as db:
+        last = db.scalar(select(TagChange).order_by(TagChange.id.desc()))
+        assert last.added == "tagme" and sorted(last.removed.split()) == ["box", "cat", "hat"]
+    ann.post(f"{path}/undo", change=last.id)
+    assert load(path)[1] == ["box", "cat", "hat"]
+    ann.post(f"{path}/lock", locked="true")
+    assert bob.edit(path, "spam", "cat").status_code == 403
+    assert ann.edit(path, "cat hat box artist:mei", "cat hat box").status_code == 303
+
+
+def test_tag_kinds(ann, bob):
+    b = ann.booru()
+    path = ann.upload(b, "mei")
+    bob.edit(path, "artist:mei", "mei")
+    bob.edit(path, "character:mei", "artist:mei")                 # only moderators change a kind once it's set
+    with SessionLocal() as db:
+        kind = select(Tag.type).join(Booru, Tag.booru_id == Booru.id).where(Booru.name == b, Tag.name == "mei")
+        assert db.scalar(kind) == "artist"
+        ann.edit(path, "character:mei", "artist:mei")
+        assert db.scalar(kind) == "character"
+    ann.upload(b, "score:5", status=400)
+    ann.upload(b, " ".join(f"t{i}" for i in range(201)), status=400)
+    assert tags.clean_name(" ＣＡＴ_ears__ ") == "cat_ears" and tags.clean_name("-~*,") == ""
+
+
+def test_newcomers_wait(ann, bob, guest):
+    b = ann.booru(policy="review")
+    path = bob.upload(b, "cat")
+    post, _ = load(path)
+    assert post.status == "held" and count(b, "cat") == 0 and found(b, "") == []
+    guest.get(path, 404)
+    assert guest.c.get(post.file_src).status_code == 404 and guest.c.get(post.thumb_src).status_code == 404
+    assert bob.c.get(post.file_src).headers["cache-control"] == "private, no-store"
+    bob.get(path)
+    assert bob.post(f"{path}/approve").status_code == 403
+    assert path in ann.get(f"/b/{b}/review") and '<span class="count">1<' in ann.get("/")
+    ann.post(f"{path}/approve")
+    assert count(b, "cat") == 1 and found(b, "cat") == [1]
+    for _ in range(2):
+        ann.post(f"{bob.upload(b)}/approve")
+    assert load(bob.upload(b))[0].status == "live"                # known by now
+    turned_down = Person().upload(b, "cat")
+    ann.post(f"{turned_down}/remove", reason="Blurry")
+    assert load(turned_down)[0].status == "removed" and count(b, "cat") == 1
+
+
+def test_approved_only_and_bans(ann, bob):
+    b = ann.booru(policy="approved")
+    bob.upload(b, status=403)
+    ann.post(f"/b/{b}/role", who=bob.name, role="approved")
+    path = bob.upload(b)
+    assert load(path)[0].status == "live"
+    ann.post(f"/b/{b}/role", who=bob.name, role="banned")
+    bob.upload(b, status=403)
+    assert bob.edit(path, "x", "").status_code == 403 and bob.post(f"{path}/comment", text="hi").status_code == 403
+    assert ann.post(f"/b/{b}/role", who=ann.name, role="").status_code == 400          # the last moderator
+    assert bob.post(f"/b/{b}/role", who=bob.name, role="moderator").status_code == 403
+
+
+def test_ratings(ann, bob, guest):
+    b = ann.booru()
+    path = ann.upload(b, "cat", "explicit")
+    guest.get(path, 401)
+    bob.get(path, 403)
+    assert bob.post("/settings/view", rating="explicit").status_code == 400            # without saying they're an adult
+    bob.wants("explicit")
+    bob.get(path)
+    assert path not in guest.get(f"/b/{b}")
+    safe = ann.booru(rating="safe")
+    ann.upload(safe, rating="explicit", status=403)
+    reviewed = ann.booru(policy="review")
+    other = ann.upload(reviewed, "cat")
+    assert bob.edit(other, "cat dog", "cat", rating="explicit").status_code == 403     # a stranger can't change it
+    assert load(other)[0].rating == "safe" and load(other)[1] == ["cat"]
+
+
+def test_forbidden_and_banned_pictures(admin, ann, bob):
+    b, data = ann.booru(), picture()
+    for word in ("loli", "artist:shota", "LOLICON"):
+        bob.upload(b, word, status=403)
+    path = bob.upload(b, "cat", data=data)
+    assert bob.edit(path, "cat loli", "cat").status_code == 403 and load(path)[1] == ["cat"]
+    assert bob.post(f"{path}/remove", ban="server").status_code == 303                 # removes, but can't ban
+    path = bob.upload(b, data=data)
+    ann.post(f"{path}/remove", ban="booru")
+    bob.upload(b, data=data, status=403)
+    elsewhere = bob.booru()
+    second = bob.upload(elsewhere, data=data)
+    admin.post(f"{second}/remove", ban="server", reason="No")
+    bob.upload(elsewhere, data=data, status=403)
+
+
+def test_reports(admin, ann, bob, guest):
+    b = ann.booru()
+    path = ann.upload(b)
+    assert guest.post(f"{path}/report", kind="illegal", text="look <here>").status_code == 303
+    assert guest.post(f"{path}/report", kind="nonsense").status_code == 400
+    assert "look &lt;here&gt;" in ann.get("/reports") and "look &lt;here&gt;" in admin.get("/reports") and "look" not in bob.get("/reports")
+    with SessionLocal() as db:
+        report = db.scalar(select(Report).order_by(Report.id.desc()))
+    assert bob.post(f"/reports/{report.id}/close").status_code == 403
+    ann.post(f"/reports/{report.id}/close")
+    assert "look" not in admin.get("/reports")
+
+
+def test_comments(ann, bob, guest):
+    b = ann.booru(policy="review")
+    path = ann.upload(b)
+    bob.post(f"{path}/comment", text="first!")
+    assert "first!" in bob.get(path) and "first!" not in guest.get(path) and "first!" in ann.get(f"/b/{b}/review")
+    with SessionLocal() as db:
+        comment = db.scalar(select(Comment).order_by(Comment.id.desc()))
+    assert bob.post(f"/comments/{comment.id}/approve").status_code == 403
+    ann.post(f"/comments/{comment.id}/approve")
+    bob.post(f"{path}/comment", text="second")
+    html = guest.get(path)
+    assert "first!" in html and "second" in html
+    assert guest.post(f"{path}/comment", text="x").status_code == 303                  # to the log-in page
+    ann.post(f"/comments/{comment.id}/remove")
+    assert "first!" not in guest.get(path)
+
+
+def test_accounts(admin, ann):
+    guest = Person("guest")
+    for name, password in (("ab", "short"), ("admin", "correct horse"), ("a b", "correct horse"), (ann.name, "correct horse"), ("xx1", "password")):
+        assert guest.post("/register", username=name, password=password, agree="true").status_code == 400, name
+    assert guest.post("/login", username=ann.name, password="wrong one").status_code == 400
+    r = guest.post("/login", username=ann.name, password="correct horse", next="//evil.example")
+    assert r.headers["location"] == "/"
+    assert guest.c.post("/settings/profile", data={"csrf": "wrong"}).status_code == 403
+    b = ann.booru()
+    path = ann.upload(b)
+    admin.post("/admin/person", who=ann.name, action="suspend")
+    assert ann.c.get("/settings").status_code == 303
+    admin.post("/admin/person", who=ann.name, action="restore")
+    ann = guest
+    ann.post("/login", username=load(path)[0].uploader.username, password="correct horse")
+    ann.post("/settings/delete", password="correct horse")
+    assert "deleted user" in admin.get(path)
+
+
+def test_deleting_a_booru(ann, guest):
+    b = ann.booru()
+    post, _ = load(ann.upload(b, "cat"))
+    assert ann.post(f"/b/{b}/delete", confirm="wrong").status_code == 400
+    ann.post(f"/b/{b}/delete", confirm=b)
+    guest.get(f"/b/{b}", 410)
+    assert not files.path(post.sha256, post.ext).exists()
+    assert ann.post("/new-booru", name=b, title="Again").status_code == 400
+    with SessionLocal() as db:
+        assert db.scalar(select(Post.status).where(Post.id == post.id)) == "removed"
+
+
+def test_booru_settings(ann, bob, guest):
+    b = ann.booru()
+    r = ann.post(f"/b/{b}/settings", title="New <title>", description="d", rules="Be kind", accent="teal", max_rating="safe",
+                 upload_policy="review", comment_policy="nobody", listed="true", files={"logo": ("l.png", picture(), "image/png")})
+    assert r.status_code == 303
+    html = guest.get(f"/b/{b}/about")
+    assert "New &lt;title&gt;" in html and 'data-accent="teal"' in html and "Be kind" in html
+    assert guest.c.get(re.search(r'"(/logo/\w+)"', html)[1]).status_code == 200
+    assert bob.post(f"/b/{b}/settings", title="Mine").status_code == 403
+
+
+def test_limits(ann, monkeypatch):
+    b = ann.booru()
+    monkeypatch.setattr(settings, "person_storage_mb", 0.0001)
+    ann.upload(b, data=picture(size=(200, 200)), status=413)
+    monkeypatch.setattr(settings, "upload_max_mb", 0)
+    ann.upload(b, data=picture(size=(200, 200)), status=413)

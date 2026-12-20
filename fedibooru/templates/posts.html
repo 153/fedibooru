@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% from "macros.html" import grid, tag_side, pager, token %}
+{% block title %}{{ q ~ ' - ' if q }}{{ booru.title if booru else settings.name }}{% endblock %}
+{% block main %} class="sided"{% endblock %}
+{% block content %}
+{% set path = booru.path if booru else '/posts' %}
+<aside>
+  {% if booru %}
+  {% if booru.description %}<p>{{ booru.description }}</p>{% endif %}
+  <form method="post" action="{{ booru.path }}/follow">{{ token(csrf) }}
+    {% if follow %}<button name="action" value="unfollow">{{ 'Following' if follow.accepted else 'Asked to follow' }} (stop)</button>
+    {% else %}<button name="action" value="follow">Follow</button>{% endif %}</form>
+  {% endif %}
+  {{ tag_side(side, path, q) }}
+</aside>
+<div>
+  <p class="meta results">{% if total > 10000 %}More than 10,000 posts{% else %}{{ many(total, 'post', 'posts') }}{% endif %}{% if q %} for <strong>{{ q }}</strong>{% endif %}
+    {% if user is none or user.show_rating == 'safe' %}{% if settings.max_rating != 'safe' %}, showing safe ones only{% endif %}{% endif %}</p>
+  {% if posts %}{{ grid(posts, q, show_booru=not booru) }}
+  {% elif q %}<p class="empty">Nothing has all of that. Try fewer tags, or see <a href="/help">how searching works</a>.</p>
+  {% else %}<p class="empty">No posts yet.{% if booru %} <a href="{{ booru.path }}/upload">Add the first picture.</a>{% endif %}</p>{% endif %}
+  {{ pager(path, page, total, 42, q) }}
+</div>
+{% endblock %}

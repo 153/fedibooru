@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block content %}<h1>This post is rated {{ post.rating }}</h1>
+{% if RATINGS.index(post.rating) > RATINGS.index(settings.max_rating) %}<p>This server only shows posts rated up to {{ settings.max_rating }}.</p>
+{% elif user %}<p>You've chosen not to see posts with this rating. You can change that in <a href="/settings#view">your settings</a>.</p>
+{% else %}<p>It's only shown to people who say they're adults and want to see such posts. <a href="/login?next={{ here|urlencode }}">Log in</a> to choose.</p>{% endif %}{% endblock %}

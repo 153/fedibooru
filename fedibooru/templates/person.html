@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% from "macros.html" import grid, token %}
+{% block title %}{{ who.display_name or who.username }}{% endblock %}
+{% block content %}<h1>{{ who.display_name or who.username }}</h1><p class="address">@{{ who.username }}@{{ who.domain }}{% if not who.local and who.url %} (<a href="{{ who.url }}" rel="nofollow noopener">their page</a>){% endif %}</p>
+{% if who.bio %}<div class="text">{{ who.bio|text }}</div>{% endif %}
+{% set name = who.username if who.local else who.username ~ '@' ~ who.domain %}
+<h2>Uploads</h2>{% if uploads %}{{ grid(uploads, show_booru=true) }}<p><a href="{{ link_to('/posts', q='user:' ~ name) }}">{{ many(total, 'upload', 'uploads') }}</a></p>{% else %}<p class="empty">None yet.</p>{% endif %}
+<h2>Favourites</h2>{% if favourites %}{{ grid(favourites, show_booru=true) }}<p><a href="{{ link_to('/posts', q='fav:' ~ name) }}">{{ many(likes, 'favourite', 'favourites') }}</a></p>{% else %}<p class="empty">None yet.</p>{% endif %}{% endblock %}

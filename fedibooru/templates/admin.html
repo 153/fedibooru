@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% from "macros.html" import token, person, when %}
+{% block title %}Admin{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Admin</h1><p>{{ many(total, 'account', 'accounts') }}. Pictures here take up {{ used|size }}. <a href="/reports">Reports</a></p>
+<h2>People</h2>
+<form method="post" action="/admin/person" class="inline-form">{{ token(csrf) }}<label>Name <input name="who" placeholder="name, or name@server" autocapitalize="off" required></label>
+<label>Action <select name="action"><option value="suspend">suspend</option><option value="restore">lift the suspension</option><option value="admin">make an admin</option></select></label><button>Do it</button></form>
+<ul class="rows">{% for p in people %}<li>{{ person(p) }}{% if p.is_admin %} <span class="mark">admin</span>{% endif %}{% if p.suspended %} <span class="mark">suspended</span>{% endif %} <span class="meta">joined {{ when(p.created_at) }}</span></li>{% endfor %}</ul>
+<h2>Blocked servers</h2>
+<form method="post" action="/admin/server" class="inline-form">{{ token(csrf) }}<label>Server <input name="domain" placeholder="example.com" autocapitalize="off" required></label><button name="action" value="block">Block</button></form>
+<ul class="rows">{% for b in blocked %}<li>{{ b.domain }} <form class="inline" method="post" action="/admin/server">{{ token(csrf) }}<input type="hidden" name="domain" value="{{ b.domain }}"><button class="small" name="action" value="unblock">Unblock</button></form></li>{% else %}<li>None.</li>{% endfor %}</ul>{% endblock %}

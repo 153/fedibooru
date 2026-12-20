@@ -1,0 +1,311 @@
+"""What's in the database. Times are UTC without a timezone."""
+
+from __future__ import annotations
+
+import hashlib
+from datetime import datetime, timezone
+
+from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+class KeyValue(Base):
+    __tablename__ = "key_values"
+    key: Mapped[str] = mapped_column(primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (UniqueConstraint("username", "domain"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String)
+    domain: Mapped[str]
+    local: Mapped[bool]
+    ap_id: Mapped[str] = mapped_column(unique=True)
+    url: Mapped[str | None]
+    inbox: Mapped[str | None]
+    shared_inbox: Mapped[str | None]
+    public_key_pem: Mapped[str | None] = mapped_column(Text)
+    private_key_pem: Mapped[str | None] = mapped_column(Text)
+    display_name: Mapped[str | None]
+    bio: Mapped[str] = mapped_column(Text, default="")
+    is_bot: Mapped[bool] = mapped_column(default=False)
+    is_admin: Mapped[bool] = mapped_column(default=False)
+    suspended: Mapped[bool] = mapped_column(default=False)
+    deleted: Mapped[bool] = mapped_column(default=False)
+    password_hash: Mapped[str | None]
+    session_version: Mapped[int] = mapped_column(default=0)
+    show_rating: Mapped[str] = mapped_column(default="safe")       # the highest rating they've chosen to see
+    hidden_tags: Mapped[str] = mapped_column(Text, default="")
+    fetched_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+    @property
+    def handle(self) -> str:
+        return self.username if self.local else f"{self.username}@{self.domain}"
+
+
+class Booru(Base):
+    __tablename__ = "boorus"
+    __table_args__ = (UniqueConstraint("name", "domain"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    domain: Mapped[str]
+    local: Mapped[bool]
+    ap_id: Mapped[str] = mapped_column(unique=True)
+    url: Mapped[str | None]
+    inbox: Mapped[str | None]
+    shared_inbox: Mapped[str | None]
+    followers_url: Mapped[str | None]
+    posts_url: Mapped[str | None]
+    public_key_pem: Mapped[str | None] = mapped_column(Text)
+    private_key_pem: Mapped[str | None] = mapped_column(Text)
+    title: Mapped[str]
+    description: Mapped[str] = mapped_column(Text, default="")
+    rules: Mapped[str] = mapped_column(Text, default="")
+    accent: Mapped[str] = mapped_column(default="")
+    logo: Mapped[str | None]                                       # here: a file's name. Elsewhere: an address
+    max_rating: Mapped[str] = mapped_column(default="safe")
+    upload_policy: Mapped[str] = mapped_column(default="review")   # anyone, review, approved
+    comment_policy: Mapped[str] = mapped_column(default="anyone")  # anyone, boorus, nobody
+    max_file_bytes: Mapped[int | None]
+    listed: Mapped[bool] = mapped_column(default=True)
+    deleted: Mapped[bool] = mapped_column(default=False)
+    last_number: Mapped[int] = mapped_column(default=0)
+    post_count: Mapped[int] = mapped_column(default=0)
+    backfill_page: Mapped[int | None]                              # the next page of older posts to copy
+    fetched_at: Mapped[datetime | None]                            # its details
+    synced_at: Mapped[datetime | None]                             # its newest posts
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+    @property
+    def handle(self) -> str:
+        return self.name if self.local else f"{self.name}@{self.domain}"
+
+    @property
+    def address(self) -> str:
+        return f"!{self.name}@{self.domain}"
+
+    @property
+    def path(self) -> str:
+        return f"/b/{self.handle}"
+
+    @property
+    def logo_src(self) -> str | None:
+        return f"/logo/{self.logo}" if self.local and self.logo else self.logo
+
+
+class Follow(Base):
+    __tablename__ = "follows"
+    __table_args__ = (UniqueConstraint("user_id", "booru_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    booru_id: Mapped[int] = mapped_column(ForeignKey("boorus.id"), index=True)
+    accepted: Mapped[bool]
+    activity_id: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    user: Mapped[User] = relationship()
+    booru: Mapped[Booru] = relationship()
+
+
+class Role(Base):
+    """moderator, approved or banned. Only for boorus here."""
+    __tablename__ = "roles"
+    __table_args__ = (UniqueConstraint("user_id", "booru_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    booru_id: Mapped[int] = mapped_column(ForeignKey("boorus.id"), index=True)
+    role: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    user: Mapped[User] = relationship()
+
+
+class Post(Base):
+    __tablename__ = "posts"
+    __table_args__ = (UniqueConstraint("booru_id", "number"), Index("ix_posts_booru", "booru_id", "status", "sort"),
+                      Index("ix_posts_sort", "status", "sort"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booru_id: Mapped[int] = mapped_column(ForeignKey("boorus.id"))
+    number: Mapped[int]                                            # within the booru, the same on every server
+    ap_id: Mapped[str] = mapped_column(unique=True)
+    uploader_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    status: Mapped[str]                                            # live, held, removed
+    reason: Mapped[str] = mapped_column(default="")                # why it was removed
+    sha256: Mapped[str] = mapped_column(index=True)
+    ext: Mapped[str]
+    media_type: Mapped[str]
+    size: Mapped[int]
+    width: Mapped[int]
+    height: Mapped[int]
+    file_url: Mapped[str | None]                                   # for posts elsewhere
+    thumb_url: Mapped[str | None]
+    rating: Mapped[str]
+    source: Mapped[str] = mapped_column(Text, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    tags_locked: Mapped[bool] = mapped_column(default=False)
+    score: Mapped[int] = mapped_column(default=0)                  # how many have it as a favourite
+    sort: Mapped[int]                                              # published_at in microseconds
+    published_at: Mapped[datetime]
+    updated_at: Mapped[datetime]
+    fetched_at: Mapped[datetime | None]
+    booru: Mapped[Booru] = relationship()
+    uploader: Mapped[User | None] = relationship()
+
+    @property
+    def path(self) -> str:
+        return f"{self.booru.path}/{self.number}"
+
+    @property
+    def file_src(self) -> str:
+        return f"/file/{self.sha256}.{self.ext}" if self.booru.local else (self.file_url or "")
+
+    @property
+    def thumb_src(self) -> str:
+        return f"/thumb/{self.id}"
+
+    @property
+    def thumb_key(self) -> str:
+        """The thumbnail's name on disk. Another server's word for what a picture is can't name one of ours."""
+        return self.sha256 if self.booru.local else hashlib.sha256(self.ap_id.encode()).hexdigest()
+
+
+class Tag(Base):
+    """Each booru has its own."""
+    __tablename__ = "tags"
+    __table_args__ = (UniqueConstraint("booru_id", "name"), Index("ix_tags_name", "name"),
+                      Index("ix_tags_count", "booru_id", "count"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booru_id: Mapped[int] = mapped_column(ForeignKey("boorus.id"))
+    name: Mapped[str]
+    type: Mapped[str] = mapped_column(default="general")
+    count: Mapped[int] = mapped_column(default=0)                  # live posts
+
+
+class PostTag(Base):
+    __tablename__ = "post_tags"
+    __table_args__ = (Index("ix_post_tags_tag", "tag_id", "sort", "post_id"), {"sqlite_with_rowid": False})
+    post_id: Mapped[int] = mapped_column(ForeignKey("posts.id"), primary_key=True)
+    tag_id: Mapped[int] = mapped_column(ForeignKey("tags.id"), primary_key=True)
+    sort: Mapped[int]                                              # the post's, so that a tag's newest come first fast
+
+
+class TagChange(Base):
+    """One entry in a post's history. Only for boorus here."""
+    __tablename__ = "tag_changes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("posts.id"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    added: Mapped[str] = mapped_column(Text, default="")
+    removed: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str] = mapped_column(Text, default="")            # changes to the rating, source or description
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    post: Mapped[Post] = relationship()
+    user: Mapped[User | None] = relationship()
+
+
+class Proposal(Base):
+    """An upload or a change of tags, from someone on one server to a booru on another. Both servers keep one."""
+    __tablename__ = "proposals"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ap_id: Mapped[str] = mapped_column(unique=True)                # the Offer's
+    kind: Mapped[str]                                              # upload or tags
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    booru_id: Mapped[int] = mapped_column(ForeignKey("boorus.id"), index=True)
+    post_id: Mapped[int | None] = mapped_column(ForeignKey("posts.id"), index=True)
+    status: Mapped[str] = mapped_column(index=True)                # sending, fetching, held, accepted, refused, unanswered
+    body: Mapped[str] = mapped_column(Text)                        # the offered object, as JSON
+    file: Mapped[str | None]                                       # the picture, while it's on its way
+    note: Mapped[str] = mapped_column(Text, default="")
+    answer: Mapped[str | None] = mapped_column(Text)
+    tries: Mapped[int] = mapped_column(default=0)
+    next_at: Mapped[datetime] = mapped_column(default=utcnow)      # when to fetch, or to send again
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+    author: Mapped[User] = relationship()
+    booru: Mapped[Booru] = relationship()
+    post: Mapped[Post | None] = relationship()
+
+
+class Comment(Base):
+    __tablename__ = "comments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ap_id: Mapped[str] = mapped_column(unique=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("posts.id"), index=True)
+    author_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    text: Mapped[str] = mapped_column(Text)
+    reply_to: Mapped[str | None]                                   # the ap_id of the comment it answers
+    status: Mapped[str]                                            # shown, held, sending, refused, removed
+    published_at: Mapped[datetime] = mapped_column(default=utcnow)
+    post: Mapped[Post] = relationship()
+    author: Mapped[User | None] = relationship()
+
+
+class Favourite(Base):
+    __tablename__ = "favourites"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("posts.id"), primary_key=True, index=True)
+    activity_id: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class Report(Base):
+    __tablename__ = "reports"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("posts.id"), index=True)
+    comment_id: Mapped[int | None] = mapped_column(ForeignKey("comments.id"))
+    reporter_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    kind: Mapped[str]
+    text: Mapped[str] = mapped_column(Text, default="")
+    open: Mapped[bool] = mapped_column(default=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    post: Mapped[Post] = relationship()
+    comment: Mapped[Comment | None] = relationship()
+    reporter: Mapped[User | None] = relationship()
+
+
+class BannedFile(Base):
+    """A picture that can't be posted again: in one booru, or without one, anywhere on this server."""
+    __tablename__ = "banned_files"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sha256: Mapped[str] = mapped_column(index=True)
+    booru_id: Mapped[int | None] = mapped_column(ForeignKey("boorus.id"))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class BlockedServer(Base):
+    __tablename__ = "blocked_servers"
+    domain: Mapped[str] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class LogEntry(Base):
+    """What moderators and admins did. Anyone can read it."""
+    __tablename__ = "log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booru_id: Mapped[int | None] = mapped_column(ForeignKey("boorus.id"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    user: Mapped[User | None] = relationship()
+    booru: Mapped[Booru | None] = relationship()
+
+
+class Delivery(Base):
+    __tablename__ = "deliveries"
+    __table_args__ = (Index("ix_deliveries_due", "status", "next_attempt_at"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    inbox: Mapped[str]
+    payload: Mapped[str] = mapped_column(Text)
+    signer: Mapped[str]
+    status: Mapped[str] = mapped_column(default="pending")         # pending, done, failed
+    attempts: Mapped[int] = mapped_column(default=0)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    next_attempt_at: Mapped[datetime] = mapped_column(default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)

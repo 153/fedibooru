@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% from "macros.html" import when %}
+{% block title %}Sent to other servers{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Sent to other servers</h1>
+<ul class="rows">{% for r in rows %}<li>{{ 'A picture' if r.kind == 'upload' else 'New tags' }} for <a href="{{ r.booru.path }}">{{ r.booru.title }}</a>{% if r.post and r.post.status == 'live' %}, <a href="{{ r.post.path }}">post {{ r.post.number }}</a>{% endif %}
+  <span class="mark">{{ {'sending': 'on its way', 'held': 'waiting for a moderator', 'accepted': 'added' if r.kind == 'upload' else 'done', 'refused': 'not accepted', 'unanswered': 'no answer'}[r.status] }}</span> <span class="meta">{{ when(r.created_at) }}</span>
+  {% if r.note %}<p>{{ r.note }}</p>{% endif %}</li>{% else %}<li>Nothing yet. What you add to boorus on other servers is listed here, with what became of it.</li>{% endfor %}</ul>{% endblock %}

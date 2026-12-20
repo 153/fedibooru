@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% from "macros.html" import token %}
+{% block title %}Start a booru{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Start a booru</h1>
+{% if problem %}<p class="flash bad" role="alert">{{ problem }}</p>{% endif %}
+<form method="post" class="stack">{{ token(csrf) }}
+  <label>Title <input name="title" maxlength="100" required value="{{ form.title if form }}" placeholder="Cats in hats"></label>
+  <label>Short name <input name="name" required pattern="[A-Za-z0-9_ \-]{2,32}" maxlength="32" autocapitalize="off" value="{{ form.name if form }}" placeholder="cats">
+    <span class="hint">The address will be !name@{{ settings.domain }}. It can't be changed later.</span></label>
+  <label>What it's for <textarea name="description" rows="2" maxlength="500">{{ form.description if form }}</textarea></label>
+  <label>Who can upload <select name="upload_policy">{% for k, label in UPLOAD_POLICIES.items() %}<option value="{{ k }}"{% if k == (form.upload_policy if form else 'review') %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+  {% if settings.max_rating != 'safe' %}<label>Highest rating <select name="max_rating">{% for r in RATINGS if RATINGS.index(r) <= RATINGS.index(settings.max_rating) %}<option{% if form and r == form.max_rating %} selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>{% endif %}
+  <p class="hint">You'll be its moderator. Everything else can be changed in its settings.</p>
+  <button>Start it</button>
+</form>{% endblock %}

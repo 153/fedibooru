@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% from "macros.html" import token, person %}
+{% set moderates = true %}
+{% block title %}Settings - {{ booru.title }}{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Settings of {{ booru.title }}</h1>
+<form method="post" enctype="multipart/form-data" class="stack">{{ token(csrf) }}
+  <label>Title <input name="title" maxlength="100" value="{{ booru.title }}" required></label>
+  <label>What it's for <textarea name="description" rows="2" maxlength="500">{{ booru.description }}</textarea></label>
+  <label>Rules <textarea name="rules" rows="6" maxlength="5000">{{ booru.rules }}</textarea></label>
+  <label>Logo <input type="file" name="logo" accept="image/*"></label>
+  {% if booru.logo %}<label class="check"><input type="checkbox" name="drop_logo" value="true"> Remove the logo</label>{% endif %}
+  <label>Colour <select name="accent"><option value="">the server's</option>{% for a in ACCENTS %}<option{% if a == booru.accent %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
+  <label>Who can upload and tag <select name="upload_policy">{% for k, label in UPLOAD_POLICIES.items() %}<option value="{{ k }}"{% if k == booru.upload_policy %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+  <label>Who can comment <select name="comment_policy">{% for k, label in COMMENT_POLICIES.items() %}<option value="{{ k }}"{% if k == booru.comment_policy %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+  <label>Highest rating <select name="max_rating">{% for r in RATINGS if RATINGS.index(r) <= RATINGS.index(settings.max_rating) %}<option{% if r == booru.max_rating %} selected{% endif %}>{{ r }}</option>{% endfor %}</select>
+    <span class="hint">Posts that are already here keep their rating.</span></label>
+  <label class="check"><input type="checkbox" name="listed" value="true"{% if booru.listed %} checked{% endif %}> Show it in the list of boorus and in searches of the whole server</label>
+  <button>Save</button>
+</form>
+<p class="meta">Its pictures take up {{ used|size }}{% if settings.booru_storage_mb %} of {{ (settings.booru_storage_mb * 1000000)|size }}{% endif %}.</p>
+<h2 id="people">People</h2>
+<ul class="rows">{% for r in people %}<li>{{ person(r.user) }} <span class="mark">{{ ROLES[r.role] }}</span>
+  <form class="inline" method="post" action="{{ booru.path }}/role">{{ token(csrf) }}<input type="hidden" name="who" value="{{ r.user.username }}@{{ r.user.domain }}"><button class="small plain" name="role" value="">Take away</button></form></li>{% endfor %}</ul>
+<form method="post" action="{{ booru.path }}/role" class="stack">{{ token(csrf) }}
+  <label>Name <input name="who" placeholder="name, or name@server" autocapitalize="off" required></label>
+  <label>Make them <select name="role">{% for k, label in ROLES.items() %}<option value="{{ k }}">{{ label|lower }}</option>{% endfor %}</select></label>
+  <button>Save</button></form>
+<details class="panel"><summary>Delete this booru</summary>
+<form method="post" action="{{ booru.path }}/delete" class="stack">{{ token(csrf) }}<p>This deletes every post and picture in it. It can't be undone, and the name can't be used again.</p>
+  <label>Type {{ booru.name }} to confirm <input name="confirm" autocomplete="off" required></label><button class="danger">Delete it for good</button></form></details>
+{% endblock %}

@@ -1,0 +1,52 @@
+{% macro token(csrf) %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
+
+{% macro when(dt) %}<time datetime="{{ dt.isoformat() }}Z" title="{{ dt|full_time }}">{{ dt|ago }}</time>{% endmacro %}
+
+{% macro person(u) %}{% if u is none or u.deleted %}<span>deleted user</span>{% else %}<a href="/u/{{ u.handle }}">{{ u.username }}{% if not u.local %}<span class="at">@{{ u.domain }}</span>{% endif %}</a>{% endif %}{% endmacro %}
+
+{% macro grid(posts, q="", show_booru=false) %}
+<ul class="grid">
+{% for p in posts %}
+  <li><a href="{{ link_to(p.path, q=q) }}" class="rated-{{ p.rating }}" title="Post {{ p.number }}{% if p.score %}, {{ many(p.score, 'favourite', 'favourites') }}{% endif %}, {{ p.rating }}">
+    <img src="{{ p.thumb_src }}" alt="Post {{ p.number }}" loading="lazy"></a>
+    {% if show_booru %}<a class="in" href="{{ p.booru.path }}">{{ p.booru.title }}</a>{% endif %}</li>
+{% endfor %}
+</ul>
+{% endmacro %}
+
+{# The tags at the side of a page. With `q`, each can be added to the search or left out of it. #}
+{% macro tag_side(tags, path, q="") %}
+{% for type in TAG_TYPES %}{% set some = tags|selectattr("type", "equalto", type)|list %}{% if some %}
+<h3>{{ type|capitalize }}</h3>
+<ul class="tags">
+{% for t in some %}<li class="tag-{{ t.type }}">{% if q %}<a class="sign" href="{{ link_to(path, q=q ~ ' ' ~ t.name) }}" title="Also with {{ t.name }}" aria-label="Also with {{ t.name }}">+</a><a class="sign" href="{{ link_to(path, q=q ~ ' -' ~ t.name) }}" title="Without {{ t.name }}" aria-label="Without {{ t.name }}">−</a> {% endif %}<a href="{{ link_to(path, q=t.name) }}">{{ t.name|words }}</a> <span class="n">{{ t.count }}</span></li>
+{% endfor %}
+</ul>
+{% endif %}{% endfor %}
+{% endmacro %}
+
+{% macro pager(path, page, total, size, q="", kind="") %}
+{% set last = ((total + size - 1) // size) %}
+{% if last > 1 %}<nav class="pager" aria-label="Pages">
+  {% if page > 1 %}<a rel="prev" href="{{ link_to(path, q=q, kind=kind, page=page - 1) }}">Previous</a>{% endif %}
+  {% for n in range(1, last + 1) if n <= 2 or n == last or (n >= page - 2 and n <= page + 2) %}{% if n == page %}<strong aria-current="page">{{ n }}</strong>{% else %}<a href="{{ link_to(path, q=q, kind=kind, page=n) }}">{{ n }}</a>{% endif %}{% endfor %}
+  {% if page < last %}<a rel="next" href="{{ link_to(path, q=q, kind=kind, page=page + 1) }}">Next</a>{% endif %}
+</nav>{% endif %}
+{% endmacro %}
+
+{% macro ratings(name, chosen, highest, required=true) %}
+<fieldset class="choices"><legend>Rating</legend>
+{% for r, about in (("safe", "fine to open anywhere"), ("questionable", "suggestive, or not for work"), ("explicit", "adults only")) %}{% if RATINGS.index(r) <= RATINGS.index(highest) %}
+  <label><input type="radio" name="{{ name }}" value="{{ r }}"{% if r == chosen or highest == "safe" %} checked{% endif %}{% if required %} required{% endif %}> {{ r|capitalize }}<span class="hint">{{ about }}</span></label>{% endif %}{% endfor %}
+</fieldset>{% endmacro %}
+
+{% macro booru_list(boorus) %}
+<ul class="boorus">{% for b in boorus %}
+  <li>{% if b.logo_src %}<img class="logo" src="{{ b.logo_src }}" alt="" loading="lazy">{% else %}<span class="logo letter" aria-hidden="true">{{ b.title[0]|upper }}</span>{% endif %}
+    <div><a href="{{ b.path }}">{{ b.title }}</a> <span class="address">{{ b.address }}</span>
+      {% if b.description %}<p>{{ b.description|truncate(140) }}</p>{% endif %}
+      <p class="meta">{{ many(b.post_count, 'post', 'posts') }}{% if b.max_rating != 'safe' %}, rated up to {{ b.max_rating }}{% endif %}</p></div></li>{% endfor %}
+</ul>{% endmacro %}
+
+{% macro log_list(rows, show_booru=false) %}
+<ul class="rows">{% for r in rows %}<li>{{ person(r.user) }} {{ r.action }}{% if show_booru and r.booru %} in <a href="{{ r.booru.path }}">{{ r.booru.title }}</a>{% endif %} <span class="meta">{{ when(r.created_at) }}</span></li>{% else %}<li>Nothing yet.</li>{% endfor %}</ul>{% endmacro %}

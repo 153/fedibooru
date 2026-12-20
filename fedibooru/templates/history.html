@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% from "macros.html" import person, when, token %}
+{% block title %}Tag history of post {{ post.number }}{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Tag history of <a href="{{ post.path }}">post {{ post.number }}</a></h1>
+<ul class="rows">{% for c in rows %}<li>{{ person(c.user) }} <span class="meta">{{ when(c.created_at) }}</span>
+  <p>{% for t in c.added.split() %}<span class="came">+{{ t }}</span> {% endfor %}{% for t in c.removed.split() %}<span class="gone">−{{ t }}</span> {% endfor %}{{ c.note }}</p>
+  {% if user and not loop.last and (c.added or c.removed) %}<form method="post" action="{{ post.path }}/undo">{{ token(csrf) }}<button class="small" name="change" value="{{ c.id }}">Undo</button></form>{% endif %}</li>{% endfor %}</ul>{% endblock %}

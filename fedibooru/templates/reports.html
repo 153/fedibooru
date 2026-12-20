@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% from "macros.html" import token, person, when %}
+{% block title %}Queue{% endblock %}
+{% block content %}<h1>Queue</h1>
+{% if queues %}<h2>Your boorus</h2><ul class="rows">{% for b, n in queues %}<li><a href="{{ b.path }}/review">{{ b.title }}</a> <span class="meta">{{ many(n, 'thing waits', 'things wait') if n else 'nothing waiting' }}</span></li>{% endfor %}</ul>{% endif %}
+<h2>Reports</h2>
+{% for r in rows %}<div class="waiting"><a href="{{ r.post.path }}">{% if r.kind == 'illegal' %}Open post {{ r.post.number }}{% else %}<img src="{{ r.post.thumb_src }}" alt="Post {{ r.post.number }}">{% endif %}</a>
+  <div><p><strong>{{ REPORT_KINDS[r.kind] }}</strong></p>{% if r.comment %}<blockquote>{{ r.comment.text }}</blockquote>{% endif %}{% if r.text %}<div class="text">{{ r.text|text }}</div>{% endif %}
+  <p class="meta">{{ r.post.booru.title }}, {{ when(r.created_at) }}, from {% if r.reporter %}{{ person(r.reporter) }}{% else %}someone without an account{% endif %}</p>
+  <form method="post" action="/reports/{{ r.id }}/close">{{ token(csrf) }}<button class="small">Done with it</button></form></div></div>
+{% else %}<p class="empty">No open reports.</p>{% endfor %}{% endblock %}

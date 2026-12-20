@@ -1,0 +1,417 @@
+"""Posts: adding them, changing their tags and details, approving, removing, favourites.
+
+What's done to a booru here happens at once. What's done to one elsewhere becomes a proposal, which its server answers.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.orm import Session
+
+from . import boorus, files, ratelimit, tags, urls
+from .config import RATINGS, settings
+from .errors import ServiceError
+from .models import BannedFile, Booru, Comment, Favourite, Post, PostTag, Proposal, Report, TagChange, User, utcnow
+from .text import clean_text, clean_url
+
+MAX_DESCRIPTION = 5000
+
+
+def sort_key(when: datetime) -> int:
+    return int(when.replace(tzinfo=timezone.utc).timestamp() * 1_000_000)
+
+
+def get(db: Session, booru: Booru, number: int) -> Post | None:
+    return db.scalar(select(Post).where(Post.booru_id == booru.id, Post.number == number))
+
+
+def can_see(db: Session, user: User | None, post: Post) -> bool:
+    """Whether they may open it at all. Whether its rating is above what they chose is another question."""
+    if post.status == "live":
+        return True
+    return post.status == "held" and user is not None and (post.uploader_id == user.id or boorus.moderates(db, user, post.booru))
+
+
+# ---- adding ---------------------------------------------------------------------------------------------
+
+
+def _check_rating(booru: Booru, rating: str) -> None:
+    if rating not in RATINGS:
+        raise ServiceError("Choose a rating.")
+    if RATINGS.index(rating) > RATINGS.index(booru.max_rating):
+        raise ServiceError(f"This booru only takes posts rated up to “{booru.max_rating}”.", 403)
+
+
+def _check_file(db: Session, booru: Booru, user: User, picture: files.Picture) -> None:
+    if is_banned(db, picture.sha256, booru):
+        raise ServiceError("This picture was removed before and can't be posted again.", 403)
+    same = db.scalar(select(Post).where(Post.booru_id == booru.id, Post.sha256 == picture.sha256,
+                                        Post.status.in_(("live", "held"))))
+    if same is not None:
+        raise ServiceError(f"This picture is already here, as post {same.number}." if same.status == "live"
+                           else "This picture is already waiting for approval.", 409)
+    size = len(picture.data)
+    if settings.booru_storage_mb and used(db, Post.booru_id == booru.id) + size > settings.booru_storage_mb * 1_000_000:
+        raise ServiceError("This booru has used all its space.", 413)
+    if settings.person_storage_mb and not user.is_admin and \
+            used(db, Post.uploader_id == user.id) + size > settings.person_storage_mb * 1_000_000:
+        raise ServiceError("You've used all the space a person has on this server.", 413)
+
+
+def used(db: Session, *where) -> int:
+    here = select(Booru.id).where(Booru.local)
+    return db.scalar(select(func.sum(Post.size)).where(Post.status != "removed", Post.booru_id.in_(here), *where)) or 0
+
+
+def is_banned(db: Session, sha256: str, booru: Booru | None = None) -> bool:
+    where = BannedFile.booru_id.is_(None)
+    if booru is not None:
+        where = or_(where, BannedFile.booru_id == booru.id)
+    return db.scalar(select(BannedFile.id).where(BannedFile.sha256 == sha256, where).limit(1)) is not None
+
+
+def upload(db: Session, user: User, booru: Booru, data: bytes, tag_text: str, rating: str, source: str = "",
+           description: str = "") -> Post | Proposal:
+    """From someone here."""
+    from .ap import outbound
+    boorus.may_upload(db, user, booru)
+    _check_rating(booru, rating)
+    names = tags.parse(tag_text) or {tags.UNTAGGED: None}
+    if wait := ratelimit.uploads.wait((user.id,)):
+        raise ServiceError(f"That's many uploads in a short time. Try again in {ratelimit.minutes(wait)}.", 429, wait)
+    picture = files.read(data)
+    source, description = clean_url(source), clean_text(description, MAX_DESCRIPTION)
+    if booru.local:
+        post = add(db, user, booru, picture, names, rating, source, description)
+        db.commit()
+        ratelimit.uploads.count((user.id,))
+        outbound.wake()
+        return post
+    if is_banned(db, picture.sha256):
+        raise ServiceError("This picture was removed before and can't be posted again.", 403)
+    if booru.max_file_bytes and len(picture.data) > booru.max_file_bytes:
+        raise ServiceError(f"{booru.domain} takes pictures of up to {booru.max_file_bytes / 1_000_000:g} MB.", 413)
+    if db.scalar(select(Post.id).where(Post.booru_id == booru.id, Post.sha256 == picture.sha256, Post.status == "live")):
+        raise ServiceError("This picture is already in that booru.", 409)
+    files.save(picture)
+    ap_id = urls.new_proposal()
+    row = _propose(db, user, booru, "upload", ap_id, {
+        "type": "BooruUpload", "url": f"{ap_id}/file", "mediaType": picture.media_type, "sha256": picture.sha256,
+        "rating": rating, "booruTags": tag_list(names), "sourceUrl": source, "description": description},
+        file=f"{picture.sha256}.{picture.ext}")
+    ratelimit.uploads.count((user.id,))
+    return row
+
+
+def add(db: Session, user: User, booru: Booru, picture: files.Picture, names: dict[str, str | None], rating: str,
+        source: str, description: str) -> Post:
+    """Put a picture in a booru here: live, or waiting for a moderator. The caller commits."""
+    boorus.may_upload(db, user, booru)
+    _check_rating(booru, rating)
+    tags.check(names)
+    _check_file(db, booru, user, picture)
+    files.save(picture)
+    number = db.scalar(update(Booru).where(Booru.id == booru.id).values(last_number=Booru.last_number + 1)
+                       .returning(Booru.last_number).execution_options(synchronize_session=False))
+    _check_file(db, booru, user, picture)          # now that nobody else can write, in case it was sent twice at once
+    now = utcnow()
+    post = Post(booru_id=booru.id, number=number, ap_id=urls.post(booru.name, number), uploader_id=user.id, status="held",
+                sha256=picture.sha256, ext=picture.ext, media_type=picture.media_type, size=len(picture.data),
+                width=picture.width, height=picture.height, rating=rating, source=source, description=description,
+                sort=sort_key(now), published_at=now, updated_at=now, score=0)
+    post.booru, post.uploader = booru, user
+    db.add(post)
+    db.flush()
+    added = tags.put(db, post, names, retype=boorus.moderates(db, user, booru))
+    db.add(TagChange(post_id=post.id, user_id=user.id, added=" ".join(added), note=f"uploaded, rated {rating}"))
+    if boorus.known(db, user, booru):
+        _go_live(db, post)
+    db.flush()
+    return post
+
+
+def _go_live(db: Session, post: Post) -> None:
+    from .ap import outbound
+    now = utcnow()
+    post.status, post.published_at, post.updated_at, post.sort = "live", now, now, sort_key(now)
+    db.flush()
+    db.execute(update(PostTag).where(PostTag.post_id == post.id).values(sort=post.sort))
+    tags.count(db, post, 1)
+    post.booru.post_count = Booru.post_count + 1
+    db.flush()
+    outbound.announce_post(db, post, created=True)
+
+
+def approve(db: Session, user: User, post: Post) -> None:
+    from .ap import outbound
+    boorus.must_moderate(db, user, post.booru)
+    if post.status != "held":
+        raise ServiceError("This post isn't waiting any more.")
+    _go_live(db, post)
+    proposal = db.scalar(select(Proposal).where(Proposal.post_id == post.id, Proposal.kind == "upload", Proposal.status == "held"))
+    if proposal is not None:
+        proposal.status = "accepted"
+        outbound.answer(db, proposal)
+    boorus.log(db, post.booru, user, f"approved post {post.number}")
+    db.commit()
+    outbound.wake()
+
+
+# ---- changing tags and details ----------------------------------------------------------------------------
+
+
+def tag_list(names: dict[str, str | None]) -> list[dict]:
+    """As they're sent to other servers."""
+    return [{"name": n, "tagType": t} if t else {"name": n} for n, t in names.items()]
+
+
+def _propose(db: Session, user: User, booru: Booru, kind: str, ap_id: str, body: dict, **values) -> Proposal:
+    from .ap import outbound
+    row = Proposal(ap_id=ap_id, kind=kind, author_id=user.id, booru_id=booru.id, status="sending", body=json.dumps(body),
+                   tries=0, **values)
+    row.author, row.booru = user, booru
+    db.add(row)
+    db.flush()
+    outbound.send_proposal(db, row)
+    db.commit()
+    outbound.wake()
+    return row
+
+
+def edit(db: Session, user: User, post: Post, tag_text: str, before: str, rating: str, source: str,
+         description: str) -> Proposal | None:
+    """`before`: the tags the person was shown. Only what they changed is sent, so two people can tag a post at once."""
+    from .ap import outbound
+    boorus.may_upload(db, user, post.booru)
+    wanted, old = tags.parse(tag_text), tags.parse(before)
+    put = {n: t or "general" if n in old else t for n, t in wanted.items()
+           if n not in old or (t or "general") != (old[n] or "general")}
+    take = [n for n in old if n not in wanted]
+    source, description = clean_url(source), clean_text(description, MAX_DESCRIPTION)
+    details = {k: v for k, v in {"rating": rating, "source": source, "description": description}.items() if v != getattr(post, k)}
+    if not (put or take or details):
+        return None
+    if wait := ratelimit.tag_changes.wait((user.id,)):
+        raise ServiceError(f"That's many changes in a short time. Try again in {ratelimit.minutes(wait)}.", 429, wait)
+    ratelimit.tag_changes.count((user.id,))
+    if post.booru.local:
+        apply(db, user, post, put, take, **details)
+        db.commit()
+        outbound.wake()
+        return None
+    body = {"type": "BooruTagChange", "post": post.ap_id, "addTags": tag_list(put), "removeTags": take}
+    body |= {{"source": "sourceUrl"}.get(k, k): v for k, v in details.items()}
+    return _propose(db, user, post.booru, "tags", urls.new_proposal(), body, post_id=post.id)
+
+
+def may_describe(db: Session, user: User, post: Post) -> bool:
+    """The rating and description matter more than a tag, so not everyone can change them."""
+    return post.uploader_id == user.id or boorus.known(db, user, post.booru)
+
+
+def apply(db: Session, user: User, post: Post, put: dict[str, str | None], take: list[str], rating: str | None = None,
+          source: str | None = None, description: str | None = None) -> None:
+    """Change a post in a booru here. The caller commits."""
+    from .ap import outbound
+    moderator = boorus.moderates(db, user, post.booru)
+    boorus.may_upload(db, user, post.booru)
+    if post.status == "removed":
+        raise ServiceError("This post has been removed.", 410)
+    if post.tags_locked and not moderator:
+        raise ServiceError("A moderator has locked this post's tags.", 403)
+    tags.check(put)
+    notes = []
+    if rating is not None and rating != post.rating:
+        _check_rating(post.booru, rating)
+        if not may_describe(db, user, post):
+            raise ServiceError("Only the uploader and people known in this booru can change the rating.", 403)
+        notes.append(f"rating: {post.rating} → {rating}")
+        post.rating = rating
+    if description is not None and description != post.description:
+        if not may_describe(db, user, post):
+            raise ServiceError("Only the uploader and people known in this booru can change the description.", 403)
+        post.description = description
+        notes.append("changed the description")
+    if source is not None and source != post.source:
+        notes.append(f"source: {source or 'none'}")
+        post.source = source
+    types = {t.name: t.type for t in tags.of(db, post)}
+    removed = tags.take(db, post, take)
+    added = tags.put(db, post, put, retype=moderator)
+    left = tags.names_of(db, post)
+    if not left:
+        added += tags.put(db, post, {tags.UNTAGGED: None}, retype=False)
+    elif tags.UNTAGGED in left and tags.UNTAGGED not in put and added:
+        removed += tags.take(db, post, [tags.UNTAGGED])              # someone has tagged it
+    now = tags.of(db, post)
+    tags.check([t.name for t in now])
+    notes += [f"{t.name} is now {t.type}" for t in now if types.get(t.name, t.type) != t.type]
+    if not (added or removed or notes):
+        return
+    post.updated_at = utcnow()
+    db.add(TagChange(post_id=post.id, user_id=user.id, added=" ".join(added), removed=" ".join(removed), note="; ".join(notes)))
+    db.flush()
+    if post.status == "live":
+        outbound.announce_post(db, post)
+
+
+def undo(db: Session, user: User, change: TagChange) -> None:
+    """Put back the tags as they were before one change, leaving later ones alone."""
+    from .ap import outbound
+    apply(db, user, change.post, {n: None for n in change.removed.split()}, change.added.split())
+    db.commit()
+    outbound.wake()
+
+
+def lock(db: Session, user: User, post: Post, locked: bool) -> None:
+    boorus.must_moderate(db, user, post.booru)
+    post.tags_locked = locked
+    boorus.log(db, post.booru, user, f"{'locked' if locked else 'unlocked'} the tags of post {post.number}")
+    db.commit()
+
+
+# ---- removing -----------------------------------------------------------------------------------------------
+
+
+def drop(db: Session, post: Post, reason: str) -> None:
+    """Stop showing a post and forget what's in it. The caller commits, then calls clean_files."""
+    if post.status == "live":
+        tags.count(db, post, -1)
+        post.booru.post_count = func.max(Booru.post_count - 1, 0)
+    post.status, post.reason, post.description, post.source, post.updated_at = "removed", reason[:500], "", "", utcnow()
+    post.score = 0
+    db.flush()
+    for statement in (delete(PostTag).where(PostTag.post_id == post.id), delete(Favourite).where(Favourite.post_id == post.id),
+                      update(Comment).where(Comment.post_id == post.id).values(status="removed", text=""),
+                      update(Report).where(Report.post_id == post.id).values(open=False)):
+        db.execute(statement)
+    if post.booru.local:
+        db.info.setdefault("files", []).append((post.sha256, post.ext))
+    else:
+        files.thumb_path(post.thumb_key).unlink(missing_ok=True)
+
+
+def clean_files(db: Session) -> None:
+    """Delete the files of removed posts that nothing else shows. Call it after committing."""
+    for sha256, ext in db.info.pop("files", []):
+        if not in_use(db, sha256):
+            files.delete(sha256, ext)
+
+
+def in_use(db: Session, sha256: str) -> bool:
+    return (db.scalar(select(Post.id).where(Post.sha256 == sha256, Post.status != "removed").limit(1)) is not None
+            or db.scalar(select(Proposal.id).where(Proposal.file.startswith(sha256)).limit(1)) is not None)
+
+
+def _own_from_here(db: Session, user: User, post: Post) -> bool:
+    """Whether someone here uploaded this to a booru elsewhere."""
+    return user.local and not post.booru.local and db.scalar(select(Proposal.id).where(
+        Proposal.post_id == post.id, Proposal.kind == "upload", Proposal.author_id == user.id)) is not None
+
+
+def can_remove(db: Session, user: User | None, post: Post) -> bool:
+    if user is None:
+        return False
+    return (user.is_admin or boorus.moderates(db, user, post.booru) or _own_from_here(db, user, post)
+            or (post.booru.local and post.uploader_id == user.id))
+
+
+def remove(db: Session, user: User, post: Post, reason: str = "", ban: str = "") -> None:
+    """`ban`: "booru" or "server", to keep the picture from coming back."""
+    from .ap import outbound
+    booru = post.booru
+    if not can_remove(db, user, post):
+        raise ServiceError("Only the uploader and this booru's moderators can do that.", 403)
+    if post.status == "removed":
+        return
+    if not booru.local and _own_from_here(db, user, post):
+        outbound.send_removal(db, user, post)                # its server has to do it, and will tell us
+        if not user.is_admin:
+            db.commit()
+            outbound.wake()
+            return
+    if not (boorus.moderates(db, user, booru) or user.is_admin):
+        ban = ""
+    if ban and (not user.is_admin or ban != "server"):
+        ban = "booru"
+    if ban and not is_banned(db, post.sha256, None if ban == "server" else booru):
+        db.add(BannedFile(sha256=post.sha256, booru_id=None if ban == "server" else booru.id))
+    held, reason = post.status == "held", clean_text(reason, 500)
+    _remove_one(db, post, reason or ("Removed by the uploader." if post.uploader_id == user.id else "Removed by a moderator."))
+    if held:
+        proposal = db.scalar(select(Proposal).where(Proposal.post_id == post.id, Proposal.kind == "upload"))
+        if proposal is not None:
+            proposal.status, proposal.note = "refused", reason or "A moderator didn't approve it."
+            outbound.answer(db, proposal)
+    if post.uploader_id != user.id:
+        boorus.log(db, booru if booru.local else None, user,
+                   f"{'turned down' if held else 'removed'} post {post.number}{'' if booru.local else f' of {booru.address}'}"
+                   + (f": {reason}" if reason else ""))
+    if ban == "server":
+        for other in db.scalars(select(Post).where(Post.sha256 == post.sha256, Post.status != "removed")).all():
+            _remove_one(db, other, "This picture is banned from the server.")
+    db.commit()
+    clean_files(db)
+    outbound.wake()
+
+
+def _remove_one(db: Session, post: Post, reason: str) -> None:
+    from .ap import outbound
+    was_live = post.status == "live"
+    drop(db, post, reason)
+    if not post.booru.local:
+        post.reason = "admin"                                # so that its server can't put it back here
+    elif was_live:
+        outbound.announce_removal(db, post)
+
+
+# ---- favourites ----------------------------------------------------------------------------------------------
+
+
+def is_favourite(db: Session, user: User | None, post: Post) -> bool:
+    return user is not None and db.get(Favourite, (user.id, post.id)) is not None
+
+
+def favourite(db: Session, user: User, post: Post, activity_id: str | None = None) -> None:
+    from .ap import outbound
+    if post.status != "live" or db.get(Favourite, (user.id, post.id)) is not None:
+        return
+    boorus.may_take_part(db, user, post.booru)
+    if user.local and not post.booru.local:
+        activity_id = urls.new_activity("like")
+        outbound.send_like(db, user, post, activity_id)
+    db.add(Favourite(user_id=user.id, post_id=post.id, activity_id=activity_id))
+    post.score = Post.score + 1
+    db.commit()
+    outbound.wake()
+
+
+def unfavourite(db: Session, user: User, post: Post) -> None:
+    from .ap import outbound
+    row = db.get(Favourite, (user.id, post.id))
+    if row is None:
+        return
+    if user.local and not post.booru.local:
+        outbound.send_like(db, user, post, row.activity_id, undo=True)
+    db.delete(row)
+    post.score = func.max(Post.score - 1, 0)
+    db.commit()
+    outbound.wake()
+
+
+def drop_favourites(db: Session, user: User) -> None:
+    mine = select(Favourite.post_id).where(Favourite.user_id == user.id)
+    db.execute(update(Post).where(Post.id.in_(mine)).values(score=func.max(Post.score - 1, 0))
+               .execution_options(synchronize_session=False))
+    db.execute(delete(Favourite).where(Favourite.user_id == user.id))
+
+
+def history(db: Session, post: Post) -> list[TagChange]:
+    return list(db.scalars(select(TagChange).where(TagChange.post_id == post.id).order_by(TagChange.id.desc()).limit(200)))
+
+
+def waiting(db: Session, booru: Booru) -> list[Post]:
+    return list(db.scalars(select(Post).where(Post.booru_id == booru.id, Post.status == "held").order_by(Post.id)))

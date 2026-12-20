@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% from "macros.html" import token %}
+{% block title %}Settings{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Settings</h1>
+<h2 id="view">What you see</h2>
+<form method="post" action="/settings/view" class="stack">{{ token(csrf) }}
+{% if settings.max_rating != 'safe' %}<label>Show posts rated up to <select name="rating">{% for r in RATINGS if RATINGS.index(r) <= RATINGS.index(settings.max_rating) %}<option{% if r == user.show_rating %} selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>
+{% if user.show_rating == 'safe' %}<label class="check"><input type="checkbox" name="adult" value="true"> I'm an adult where I live, and want to see more than safe posts</label>{% endif %}{% endif %}
+<label>Hide posts with these tags <textarea name="hidden_tags" rows="3" data-tags="list" autocapitalize="off" spellcheck="false">{{ user.hidden_tags }}</textarea><span class="hint">It works in every booru. A hidden tag still shows up if you search for it.</span></label><button>Save</button></form>
+<h2>Your page</h2>
+<form method="post" action="/settings/profile" class="stack">{{ token(csrf) }}<label>Name <input name="display_name" maxlength="80" value="{{ user.display_name or '' }}"></label>
+<label>About you <textarea name="bio" rows="3" maxlength="500">{{ user.bio }}</textarea></label><button>Save</button></form>
+<h2>Password</h2>
+<form method="post" action="/settings/password" class="stack">{{ token(csrf) }}<label>Current password <input type="password" name="old" autocomplete="current-password" required></label>
+<label>New password <input type="password" name="new" autocomplete="new-password" minlength="8" required></label><button>Change it</button></form>
+<details class="panel"><summary>Delete your account</summary><form method="post" action="/settings/delete" class="stack">{{ token(csrf) }}<p>Your posts and comments stay, without your name. Your name can't be used again.</p>
+<label>Your password <input type="password" name="password" autocomplete="current-password" required></label><button class="danger">Delete my account</button></form></details>{% endblock %}

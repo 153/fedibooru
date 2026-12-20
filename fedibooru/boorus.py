@@ -1,0 +1,235 @@
+"""Boorus: starting one, its settings, who may do what there, and following."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from . import files, urls
+from .accounts import check_name_free
+from .config import RATINGS, settings
+from .errors import ServiceError
+from .models import Booru, Comment, Follow, LogEntry, Post, Role, User, utcnow
+from .security import generate_keypair, valid_name
+from .text import clean_line, clean_text
+
+PROTOCOL = 1
+UPLOAD_POLICIES = {"anyone": "Anyone with an account", "review": "Anyone, but newcomers' first posts wait for approval",
+                   "approved": "Only people the moderators approve"}
+COMMENT_POLICIES = {"anyone": "Anyone, from any Fediverse software", "boorus": "Only people on Fedibooru servers",
+                    "nobody": "Nobody"}
+ACCENTS = ("red", "orange", "gold", "green", "teal", "blue", "violet", "pink", "grey")
+ROLES = {"moderator": "Moderator", "approved": "Approved", "banned": "Banned"}
+
+
+def log(db: Session, booru: Booru | None, user: User | None, action: str) -> None:
+    db.add(LogEntry(booru_id=booru.id if booru else None, user_id=user.id if user else None, action=action[:500]))
+
+
+def find(db: Session, handle: str) -> Booru | None:
+    """One this server knows, by name or name@server."""
+    name, _, domain = handle.strip().lower().lstrip("!").partition("@")
+    return db.scalar(select(Booru).where(Booru.name == name, Booru.domain == (domain or settings.domain)))
+
+
+def create(db: Session, user: User, name: str, title: str, description: str = "", upload_policy: str = "review",
+           max_rating: str = "safe") -> Booru:
+    name = name.strip().lower().replace(" ", "_").replace("-", "_")
+    if user.suspended or user.deleted:
+        raise ServiceError("This account is suspended.", 403)
+    if settings.booru_creation == "admins" and not user.is_admin:
+        raise ServiceError("Only admins can start boorus on this server.", 403)
+    if not valid_name(name):
+        raise ServiceError("A booru's name is 2 to 32 characters: a-z, 0-9 and _.")
+    check_name_free(db, name)
+    recent = db.scalar(select(func.count()).select_from(LogEntry).join(Booru, LogEntry.booru_id == Booru.id).where(
+        LogEntry.user_id == user.id, LogEntry.action == STARTED, LogEntry.created_at > utcnow() - timedelta(days=1))) or 0
+    if recent >= settings.boorus_per_day and not user.is_admin:
+        raise ServiceError("You've started several boorus today. Try again tomorrow.", 429)
+    private, public = generate_keypair()
+    ap_id, ap = urls.booru(name), f"{urls.base()}/ap/b/{name}"
+    booru = Booru(name=name, domain=settings.domain, local=True, ap_id=ap_id, url=ap_id, inbox=f"{ap}/inbox",
+                  shared_inbox=urls.shared_inbox(), followers_url=f"{ap}/followers", posts_url=f"{ap}/posts",
+                  private_key_pem=private, public_key_pem=public, title=clean_line(title, 100) or name)
+    _set(booru, description=description, upload_policy=upload_policy, max_rating=max_rating)
+    db.add(booru)
+    db.flush()
+    db.add_all([Role(user_id=user.id, booru_id=booru.id, role="moderator"),
+                Follow(user_id=user.id, booru_id=booru.id, accepted=True)])
+    log(db, booru, user, STARTED)
+    db.commit()
+    return booru
+
+
+STARTED = "started the booru"
+
+
+def _set(booru: Booru, **values) -> None:
+    for key, allowed in {"upload_policy": UPLOAD_POLICIES, "comment_policy": COMMENT_POLICIES, "max_rating": RATINGS,
+                         "accent": ("", *ACCENTS)}.items():
+        if key in values and values[key] not in allowed:
+            raise ServiceError("That isn't one of the choices.")
+    if "max_rating" in values and RATINGS.index(values["max_rating"]) > RATINGS.index(settings.max_rating):
+        raise ServiceError(f"This server only allows posts rated up to “{settings.max_rating}”.")
+    if "title" in values:
+        values["title"] = clean_line(values["title"], 100) or booru.name
+    for key, most in {"description": 500, "rules": 5000}.items():
+        if key in values:
+            values[key] = clean_text(values[key], most)
+    for key, value in values.items():
+        setattr(booru, key, value)
+
+
+def update(db: Session, user: User, booru: Booru, logo: bytes | None = None, drop_logo: bool = False, **values) -> None:
+    from .ap import outbound
+    must_moderate(db, user, booru)
+    _set(booru, **values)
+    if logo:
+        booru.logo = files.save_logo(logo)
+    elif drop_logo:
+        booru.logo = None
+    log(db, booru, user, "changed the settings")
+    outbound.announce_booru(db, booru)
+    db.commit()
+    outbound.wake()
+
+
+def delete_booru(db: Session, user: User, booru: Booru) -> None:
+    """The posts go too, and their files."""
+    from . import posts
+    from .ap import outbound
+    must_moderate(db, user, booru)
+    for post in db.scalars(select(Post).where(Post.booru_id == booru.id, Post.status != "removed")).all():
+        posts.drop(db, post, "The booru was deleted.")
+    booru.deleted, booru.logo = True, None
+    outbound.announce_booru(db, booru)
+    log(db, None, user, f"deleted the booru !{booru.name}")
+    db.commit()
+    posts.clean_files(db)
+    outbound.wake()
+
+
+# ---- who may do what -----------------------------------------------------------------------------------
+
+
+def role(db: Session, booru: Booru, user: User | None) -> str | None:
+    if user is None:
+        return None
+    return db.scalar(select(Role.role).where(Role.booru_id == booru.id, Role.user_id == user.id))
+
+
+def moderates(db: Session, user: User | None, booru: Booru) -> bool:
+    return (user is not None and user.local and booru.local and not user.suspended and not user.deleted
+            and (user.is_admin or role(db, booru, user) == "moderator"))
+
+
+def must_moderate(db: Session, user: User, booru: Booru) -> None:
+    if not moderates(db, user, booru):
+        raise ServiceError("Only this booru's moderators can do that.", 403)
+
+
+def known(db: Session, user: User, booru: Booru) -> bool:
+    """Whether their uploads needn't wait for a moderator."""
+    if booru.upload_policy == "anyone" or moderates(db, user, booru) or role(db, booru, user) in ("moderator", "approved"):
+        return True
+    live = db.scalar(select(func.count()).select_from(Post).where(
+        Post.booru_id == booru.id, Post.uploader_id == user.id, Post.status == "live")) or 0
+    return live >= settings.newcomer_uploads
+
+
+def heard(db: Session, user: User, booru: Booru) -> bool:
+    """Whether their comments needn't wait: once one of theirs, or a post, has been approved."""
+    return known(db, user, booru) or bool(
+        db.scalar(select(Post.id).where(Post.booru_id == booru.id, Post.uploader_id == user.id, Post.status == "live").limit(1))
+        or db.scalar(select(Comment.id).join(Post, Comment.post_id == Post.id).where(
+            Post.booru_id == booru.id, Comment.author_id == user.id, Comment.status == "shown").limit(1)))
+
+
+def may_take_part(db: Session, user: User, booru: Booru) -> None:
+    if booru.deleted:
+        raise ServiceError("This booru has been deleted.", 410)
+    if user.suspended or user.deleted:
+        raise ServiceError("This account is suspended.", 403)
+    if role(db, booru, user) == "banned":
+        raise ServiceError("This account is banned from this booru.", 403)
+
+
+def may_upload(db: Session, user: User, booru: Booru) -> None:
+    """Uploading and changing tags. For a booru elsewhere, its own server decides."""
+    may_take_part(db, user, booru)
+    if booru.local and booru.upload_policy == "approved" and not moderates(db, user, booru) \
+            and role(db, booru, user) not in ("moderator", "approved"):
+        raise ServiceError("Only people the moderators have approved can add to this booru.", 403)
+
+
+def set_role(db: Session, user: User, booru: Booru, who: User, new: str) -> None:
+    must_moderate(db, user, booru)
+    if new and new not in ROLES:
+        raise ServiceError("That isn't one of the choices.")
+    if new == "moderator" and not who.local:
+        raise ServiceError("A moderator needs an account on this server.")
+    row = db.scalar(select(Role).where(Role.booru_id == booru.id, Role.user_id == who.id))
+    if row is not None and row.role == "moderator" and new != "moderator":
+        others = db.scalar(select(Role.id).where(Role.booru_id == booru.id, Role.role == "moderator", Role.user_id != who.id))
+        if others is None:
+            raise ServiceError("A booru needs a moderator. Add another one first.")
+    if row is None and new:
+        db.add(Role(booru_id=booru.id, user_id=who.id, role=new))
+    elif row is not None and new:
+        row.role = new
+    elif row is not None:
+        db.delete(row)
+    log(db, booru, user, f"made {who.handle} {ROLES[new].lower()}" if new else f"took away {who.handle}'s role")
+    db.commit()
+
+
+def people(db: Session, booru: Booru) -> list[Role]:
+    order = list(ROLES)
+    return sorted(db.scalars(select(Role).where(Role.booru_id == booru.id)), key=lambda r: (order.index(r.role), r.user.username))
+
+
+# ---- following ------------------------------------------------------------------------------------------
+
+
+def following(db: Session, user: User | None, booru: Booru) -> Follow | None:
+    return None if user is None else db.scalar(select(Follow).where(Follow.user_id == user.id, Follow.booru_id == booru.id))
+
+
+def follow(db: Session, user: User, booru: Booru) -> None:
+    from .ap import outbound
+    if booru.deleted or following(db, user, booru):
+        return
+    activity_id = None if booru.local else urls.new_activity("follow")
+    db.add(Follow(user_id=user.id, booru_id=booru.id, accepted=booru.local, activity_id=activity_id))
+    if not booru.local:
+        outbound.send_follow(db, user, booru, activity_id)
+        if booru.backfill_page is None:
+            booru.backfill_page = 1
+    db.commit()
+    outbound.wake()
+
+
+def unfollow(db: Session, user: User, booru: Booru) -> None:
+    from .ap import outbound
+    row = following(db, user, booru)
+    if row is None:
+        return
+    if not booru.local:
+        outbound.send_follow(db, user, booru, row.activity_id, undo=True)
+    db.delete(row)
+    db.commit()
+    outbound.wake()
+
+
+def followed(db: Session, user: User | None) -> list[Booru]:
+    if user is None:
+        return []
+    return list(db.scalars(select(Booru).join(Follow, Follow.booru_id == Booru.id)
+                           .where(Follow.user_id == user.id, Booru.deleted.is_(False)).order_by(Booru.title)))
+
+
+def directory(db: Session, local: bool) -> list[Booru]:
+    return list(db.scalars(select(Booru).where(Booru.local.is_(local), Booru.deleted.is_(False), Booru.listed)
+                           .order_by(Booru.post_count.desc(), Booru.name).limit(200)))

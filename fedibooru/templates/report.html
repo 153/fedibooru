@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% from "macros.html" import token %}
+{% block title %}Report post {{ post.number }}{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Report {{ 'a comment on ' if comment }}post {{ post.number }}</h1>
+<form method="post" class="stack">{{ token(csrf) }}{% if comment %}<input type="hidden" name="comment" value="{{ comment }}">{% endif %}
+<fieldset class="choices"><legend>What's wrong?</legend>{% for k, label in REPORT_KINDS.items() %}<label><input type="radio" name="kind" value="{{ k }}" required> {{ label }}</label>{% endfor %}</fieldset>
+<label>Anything the moderators should know <textarea name="text" rows="4" maxlength="2000"></textarea></label>
+<p class="hint">It goes to this server's admins{% if booru.local %} and the booru's moderators{% else %}, and without your name to {{ booru.domain }}{% endif %}.{% if settings.contact %} You can also write to {{ settings.contact }}.{% endif %}</p>
+<button>Send the report</button></form>{% endblock %}
