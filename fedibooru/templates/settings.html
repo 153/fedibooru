@@ -7,6 +7,24 @@
 {% if settings.max_rating != 'safe' %}<label>Show posts rated up to <select name="rating">{% for r in RATINGS if RATINGS.index(r) <= RATINGS.index(settings.max_rating) %}<option{% if r == user.show_rating %} selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>
 {% if user.show_rating == 'safe' %}<label class="check"><input type="checkbox" name="adult" value="true"> I'm an adult where I live, and want to see more than safe posts</label>{% endif %}{% endif %}
 <label>Hide posts with these tags <textarea name="hidden_tags" rows="3" data-tags="list" autocapitalize="off" spellcheck="false">{{ user.hidden_tags }}</textarea><span class="hint">It works in every booru. A hidden tag still shows up if you search for it.</span></label><button>Save</button></form>
+<h2 id="look">How it looks</h2>
+<form method="post" action="/theme" class="stack">{{ token(csrf) }}<input type="hidden" name="back" value="/settings#look">
+<fieldset class="choices themes"><legend>Theme</legend>
+  {% for key, name, about in themes %}<label class="theme-choice"><input type="radio" name="theme" value="{{ key }}"{% if key == theme %} checked{% endif %}>
+    <span class="swatch" data-theme="{{ key }}" aria-hidden="true"><b>Aa</b><i></i></span> {{ name }} <span class="hint">{{ about }}</span></label>{% endfor %}
+</fieldset>
+<fieldset class="choices accents"><legend>Accent colour</legend>
+  <p class="hint">For links, buttons and highlights. It's made lighter or darker where needed, so links stay readable in every theme.</p>
+  <div class="accent-row">
+  <label class="accent-choice" title="The theme's own"><input type="radio" name="accent" value="theme"{% if not accent %} checked{% endif %}><span class="chip theme-own" aria-hidden="true"></span><span class="sr-only">The theme's own</span></label>
+  {% set presets = accent_presets|map('first')|list %}
+  {% for hex6, name in accent_presets %}<label class="accent-choice" title="{{ name }}"><input type="radio" name="accent" value="{{ hex6 }}"{% if accent == hex6 %} checked{% endif %}><span class="chip c{{ hex6 }}" aria-hidden="true"></span><span class="sr-only">{{ name }}</span></label>{% endfor %}
+  <label class="accent-choice custom" title="Any colour"><input type="radio" name="accent" value="custom"{% if accent and accent not in presets %} checked{% endif %}><input type="color" name="accent_custom" value="#{{ accent or '14548f' }}" aria-label="Any colour"></label>
+  </div>
+</fieldset>
+<input type="hidden" name="own_look" value="false">
+<label class="check"><input type="checkbox" name="own_look" value="true"{% if user.own_look %} checked{% endif %}> Show every booru in my theme and colours, without their own colours and CSS</label>
+<button>Save</button></form>
 <h2>Your page</h2>
 <form method="post" action="/settings/profile" class="stack">{{ token(csrf) }}<label>Name <input name="display_name" maxlength="80" value="{{ user.display_name or '' }}"></label>
 <label>About you <textarea name="bio" rows="3" maxlength="500">{{ user.bio }}</textarea></label><button>Save</button></form>

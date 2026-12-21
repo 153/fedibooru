@@ -7,13 +7,13 @@ from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import accounts, boorus, captcha, ratelimit, reports, tags
+from .. import accounts, boorus, captcha, ratelimit, reports, tags, themes
 from ..config import settings
 from ..db import get_db
 from ..errors import ServiceError
 from ..models import BlockedServer, Booru, LogEntry, Proposal, Report, User
 from ..text import DOMAIN_RE
-from .deps import FORM, MODES, address, current_user, flash, render, require_user, safe_path, start_session
+from .deps import ACCENT_COOKIE, FORM, THEME_COOKIE, address, current_user, flash, render, require_user, safe_path, start_session
 
 router = APIRouter()
 
@@ -90,12 +90,54 @@ def logout(request: Request):
     return back_to("/")
 
 
-@router.post("/mode", dependencies=FORM)
-def choose_mode(request: Request, mode: str = Form("auto"), back: str = Form("/")):
+@router.post("/theme", dependencies=FORM)
+def choose_look(request: Request, theme: str = Form(""), accent: str = Form(""), accent_custom: str = Form(""),
+                accent_was: str | None = Form(None),
+                accent_reset: bool = Form(False), own_look: str | None = Form(None), back: str = Form("/"),
+                user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    """The theme and accent, from the footer and the settings page. Saved on the account, or in cookies when logged out.
+    The footer's colour box always has a colour in it, so the accent only changes when it differs from `accent_was`.
+    `own_look` ("true" or "false") comes from the settings page."""
+    if accent == "custom":                                          # the settings page's own colour
+        accent = accent_custom
+    chosen = themes.valid(theme) if theme else None
+    if theme and chosen is None:
+        raise ServiceError("There's no such theme.")
+    if accent_reset or accent == "theme":
+        colour: str | None = ""
+    elif accent and accent.lstrip("#").lower() != (accent_was or "").lstrip("#").lower():
+        colour = themes.valid_accent(accent)
+        if colour is None:
+            raise ServiceError("Colours look like #3d7cff.")
+    else:
+        colour = None                                               # unchanged
     response = back_to(back)
-    if mode in MODES:
-        response.set_cookie("mode", mode, max_age=365 * 86400, samesite="lax", httponly=True, secure=settings.secure_cookies)
+    if user is not None and user.local:
+        if chosen:
+            user.theme = chosen
+        if colour is not None:
+            user.accent = colour
+        if own_look is not None:
+            user.own_look = own_look == "true"
+        db.commit()
+        return response
+    keep = {"max_age": 400 * 86400, "httponly": True, "samesite": "lax", "secure": settings.secure_cookies}
+    if chosen:
+        response.set_cookie(THEME_COOKIE, chosen, **keep)
+        response.delete_cookie("mode")
+    if colour:
+        response.set_cookie(ACCENT_COOKIE, colour, **keep)
+    elif colour == "":
+        response.delete_cookie(ACCENT_COOKIE, httponly=True, samesite="lax", secure=settings.secure_cookies)
     return response
+
+
+@router.get("/accent/{hex6}.css")
+def accent_stylesheet(hex6: str):
+    """A person's own accent colour, made readable on each theme."""
+    if themes.valid_accent(hex6) != hex6:
+        raise HTTPException(404, "There's no such colour.")
+    return Response(themes.accent_css(hex6), media_type="text/css", headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 @router.get("/settings")

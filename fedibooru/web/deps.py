@@ -23,7 +23,17 @@ from ..text import to_html
 
 HERE = Path(__file__).resolve().parent.parent
 templates = Jinja2Templates(directory=str(HERE / "templates"))
-MODES = ("auto", "light", "dark")
+THEME_COOKIE, ACCENT_COOKIE = "theme", "accent"
+
+
+def look_of(request: Request, user: User | None) -> tuple[str, str | None]:
+    """The theme and accent this person chose: on their account, or in cookies when logged out. ("mode" is what the
+    light and dark choice was called before there were themes.)"""
+    from .. import themes
+    if user is not None and user.local:
+        return themes.valid(user.theme) or "auto", themes.valid_accent(user.accent)
+    return (themes.valid(request.cookies.get(THEME_COOKIE)) or themes.valid(request.cookies.get("mode")) or "auto",
+            themes.valid_accent(request.cookies.get(ACCENT_COOKIE)))
 
 
 class LoginRequired(Exception):
@@ -147,9 +157,14 @@ def render(request: Request, name: str, user: User | None, status: int = 200, **
             waiting = duties(db, user)
             if ctx.get("booru") is not None and "moderates" not in ctx:
                 ctx["moderates"] = boorus.moderates(db, user, ctx["booru"])
-    mode = request.cookies.get("mode")
+    from .. import themes
+    theme, accent = look_of(request, user)
+    booru = ctx.get("booru")
+    own = booru is not None and booru.local and not (user is not None and user.own_look)
     ctx.update(user=user, csrf=csrf_token(request), flashes=request.session.pop("flash", []), duties=waiting,
-               mode=mode if mode in MODES else "auto",
+               theme=theme, accent=accent, themes=themes.THEMES, accent_presets=themes.ACCENT_PRESETS,
+               booru_accent=booru.accent if booru is not None and not (user is not None and user.own_look) else "",
+               booru_css=own and bool(booru.css),
                here=request.url.path + (f"?{request.url.query}" if request.url.query else ""))
     response = templates.TemplateResponse(request, name, ctx, status_code=status)
     response.headers["Vary"] = "Accept, Cookie"

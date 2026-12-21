@@ -44,6 +44,9 @@ class User(Base):
     session_version: Mapped[int] = mapped_column(default=0)
     show_rating: Mapped[str] = mapped_column(default="safe")       # the highest rating they've chosen to see
     hidden_tags: Mapped[str] = mapped_column(Text, default="")
+    theme: Mapped[str] = mapped_column(default="", server_default="")          # "": not chosen
+    accent: Mapped[str] = mapped_column(default="", server_default="")         # six hex digits, or "": the theme's
+    own_look: Mapped[bool] = mapped_column(default=False, server_default="0")  # leave out boorus' colours and CSS
     fetched_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 

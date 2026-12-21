@@ -667,3 +667,41 @@ def test_booru_css(ann, bob, guest):
     assert guest.c.get(f"/b/nosuchbooru/style.css").status_code == 404
     ann.post(f"/b/{b}/css", page=settings_page, css="  ")
     assert f"/b/{b}/style.css" not in guest.get(f"/b/{b}") and "took away the CSS" in guest.get("/log")
+
+
+def test_themes_and_accents(ann, guest):
+    from fedibooru import themes
+    b = ann.booru()
+    ann.post(f"/b/{b}/settings", page=f"/b/{b}/settings", title="Red", accent="red", max_rating="safe", upload_policy="anyone",
+             comment_policy="anyone", listed="true")
+    ann.post(f"/b/{b}/css", page=f"/b/{b}/settings", css="h1 { color: red }")
+    assert '<html lang="en" data-theme="auto" data-accent="red">' in guest.get(f"/b/{b}")
+    # visitors: cookies, and the old light/dark cookie still counts
+    guest.c.cookies.set("mode", "dark")
+    assert 'data-theme="dark"' in guest.get("/help")
+    guest.post("/theme", page="/help", theme="terminal", accent="#D23F8F", accent_was="14548f", back="/help")
+    page = guest.get("/help")
+    assert 'data-theme="terminal"' in page and '<link rel="stylesheet" href="/accent/d23f8f.css">' in page
+    guest.post("/theme", page="/help", theme="terminal", accent="#d23f8f", accent_was="d23f8f")   # unchanged
+    assert "/accent/d23f8f.css" in guest.get("/help")
+    guest.post("/theme", page="/help", theme="light", accent="#d23f8f", accent_was="d23f8f", accent_reset="true")
+    assert "/accent/" not in guest.get("/help") and 'data-theme="light"' in guest.get("/help")
+    assert guest.post("/theme", page="/help", theme="neon").status_code == 400
+    # people with accounts: saved on the account, from the settings page
+    ann.post("/theme", page="/settings", theme="paper", accent="custom", accent_custom="#13908F", own_look="false")
+    with SessionLocal() as db:
+        me = db.scalar(select(User).where(User.username == ann.name))
+        assert (me.theme, me.accent, me.own_look) == ("paper", "13908f", False)
+    front = ann.get(f"/b/{b}")
+    assert 'data-accent="red"' in front and f"/b/{b}/style.css" in front
+    assert front.index(f"/b/{b}/style.css") < front.index("/accent/13908f.css")         # their own accent wins
+    ann.post("/theme", page="/settings", theme="paper", accent="theme", own_look="true")
+    front = ann.get(f"/b/{b}")
+    assert "data-accent" not in front and f"/b/{b}/style.css" not in front and "/accent/" not in front
+    assert 'value="true" checked' in ann.get("/settings")
+    # the accent stylesheet keeps links readable on every theme
+    css = guest.c.get("/accent/ffff66.css")
+    assert css.status_code == 200 and css.headers["content-type"].startswith("text/css")
+    light = re.search(r"\[data-theme=light\], \[data-theme=paper\] \{ --accent: (#\w+)", css.text).group(1)
+    assert all(themes.contrast(light, bg) >= 4.5 for bg in themes.LIGHT_BACKGROUNDS)
+    assert guest.c.get("/accent/FFFF66.css").status_code == 404 and guest.c.get("/accent/nope.css").status_code == 404

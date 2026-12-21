@@ -1,5 +1,5 @@
 {% from "macros.html" import token %}<!DOCTYPE html>
-<html lang="en" data-mode="{{ mode }}"{% if booru and booru.accent %} data-accent="{{ booru.accent }}"{% endif %}>
+<html lang="en" data-theme="{{ theme }}"{% if booru_accent %} data-accent="{{ booru_accent }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,7 +7,9 @@
   <link rel="icon" href="{{ static_url('icon.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ static_url('style.css') }}">
   <script src="{{ static_url('site.js') }}" defer></script>
-  {% if booru and booru.local and booru.css %}<link rel="stylesheet" href="{{ booru.path }}/style.css?v={{ booru.css_version }}">{% endif %}
+  {% if booru_css %}<link rel="stylesheet" href="{{ booru.path }}/style.css?v={{ booru.css_version }}">{% endif %}
+  {#- A person's own accent comes last: it wins over the booru's. -#}
+  {% if accent %}<link rel="stylesheet" href="/accent/{{ accent }}.css">{% endif %}
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -67,9 +69,11 @@
   <a href="/help">Search help</a>
   <a href="/log">Moderation log</a>
   {% if settings.contact %}<span>Takedowns: {{ settings.contact }}</span>{% endif %}
-  <form method="post" action="/mode">{{ token(csrf) }}<input type="hidden" name="back" value="{{ here }}">
-    <label>Colours <select name="mode">{% for m, label in (('auto', 'like my device'), ('light', 'light'), ('dark', 'dark')) %}<option value="{{ m }}"{% if m == mode %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-    <button class="small">Use</button></form>
+  <form method="post" action="/theme" class="theme-pick">{{ token(csrf) }}<input type="hidden" name="back" value="{{ here }}">
+    <label>Theme <select name="theme">{% for key, name, _ in themes %}<option value="{{ key }}"{% if key == theme %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+    <label title="Links, buttons and highlights">Accent <input type="color" name="accent" value="#{{ accent or '14548f' }}"></label>
+    <input type="hidden" name="accent_was" value="{{ accent or '14548f' }}">
+    <button class="small">Use</button>{% if accent %} <button class="small plain" name="accent_reset" value="true" title="Go back to the theme's own accent">Reset accent</button>{% endif %}</form>
   <a href="https://github.com/153/fedibooru">fedibooru {{ version }}</a>
 </footer>
 </body>

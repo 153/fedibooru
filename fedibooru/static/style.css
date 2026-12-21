@@ -9,8 +9,6 @@
   --artist: light-dark(#a3241c, #ff9c92); --character: light-dark(#1d6b2c, #86d694); --series: light-dark(#7b2d8e, #dda0ec);
   --meta: light-dark(#805200, #efc069);
 }
-:root[data-mode=light] { color-scheme: light; }
-:root[data-mode=dark] { color-scheme: dark; }
 [data-accent=red] { --accent: light-dark(#9c1f1f, #ff9d94); --accent-ink: light-dark(#fff, #330906); }
 [data-accent=orange] { --accent: light-dark(#853c00, #f7ae6b); --accent-ink: light-dark(#fff, #2b1400); }
 [data-accent=gold] { --accent: light-dark(#665000, #e5c558); --accent-ink: light-dark(#fff, #241b00); }
@@ -166,3 +164,38 @@ main.front .counter { margin-bottom: 1.5rem; }
 .comment.recent .thumb { flex: none; } .comment.recent .thumb img { display: block; width: 90px; height: 90px; object-fit: contain; background: var(--sheet); border-radius: 4px; }
 .comment.recent > div { min-width: 0; }
 textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: .9rem; tab-size: 2; }
+
+/* Themes beyond light and dark. Each keeps its own accent over a booru's; a person's own accent still wins. */
+[data-theme=light] { color-scheme: light; }
+[data-theme=dark] { color-scheme: dark; }
+[data-theme=paper] {
+  color-scheme: light; font-family: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+  --page: #f1eadc; --sheet: #fbf7ee; --well: #e8dfcc; --ink: #2b2418; --faint: #6b5f4a; --rule: #d9ccb2;
+  --accent: #8a3b12; --accent-ink: #ffffff; --note: #f6e7b0;
+}
+[data-theme=terminal], [data-theme=amber] { color-scheme: dark; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+[data-theme=terminal] { --page: #0a100a; --sheet: #0f170f; --well: #050805; --ink: #7dff8a; --faint: #4fae5a; --rule: #1f3a22;
+  --accent: #b4ffbc; --accent-ink: #0a100a; --note: #17301a; }
+[data-theme=amber] { --page: #120c02; --sheet: #1a1204; --well: #0a0601; --ink: #ffb000; --faint: #c08420; --rule: #3a2a08;
+  --accent: #ffd27a; --accent-ink: #120c02; --note: #2e2006; }
+:root[data-theme=terminal] *, :root[data-theme=amber] * { border-radius: 0 !important; }
+[data-theme=contrast] { color-scheme: dark; --page: #000; --sheet: #000; --well: #000; --ink: #fff; --faint: #e6e6e6; --rule: #fff;
+  --accent: #ffff00; --accent-ink: #000; --note: #000; --danger: #ff8a80; }
+:root[data-theme=contrast] a { text-decoration: underline; }
+
+/* the theme and accent pickers */
+footer.site .theme-pick { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; }
+footer.site .theme-pick input[type=color], .accent-choice input[type=color] { width: 2.2rem; height: 1.7rem; padding: 0 .1rem; border: 1px solid var(--rule); background: var(--sheet); cursor: pointer; }
+.choices.themes .theme-choice { display: flex; align-items: center; gap: .55rem; }
+.swatch { display: inline-flex; align-items: center; gap: .35rem; padding: .15rem .45rem; background: var(--page); color: var(--ink); border: 1px solid var(--rule); border-radius: 4px; font-size: .9rem; }
+.swatch i { display: inline-block; width: .9rem; height: .9rem; border-radius: 50%; background: var(--accent); }
+.accent-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.accent-choice { display: inline-flex !important; align-items: center; gap: .25rem; margin: 0 !important; cursor: pointer; }
+.accent-choice > input[type=radio] { margin: 0; }
+.chip { display: inline-block; width: 1.6rem; height: 1.6rem; border-radius: 50%; border: 1px solid var(--rule); }
+.chip.theme-own { background: linear-gradient(135deg, light-dark(#14548f, #8cc2f5) 50%, var(--sheet) 50%); }
+.chip.c14548f { background: #14548f; } .chip.c9c1f1f { background: #9c1f1f; } .chip.cd9731a { background: #d9731a; }
+.chip.c2f9a4a { background: #2f9a4a; } .chip.c13908f { background: #13908f; } .chip.c7b4fd6 { background: #7b4fd6; }
+.chip.cd23f8f { background: #d23f8f; } .chip.c5a6b85 { background: #5a6b85; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.stack .accent-choice > input[type=color] { display: inline-block; flex: none; width: 2.4rem; max-width: none; height: 1.7rem; margin: 0; padding: 0 .1rem; }

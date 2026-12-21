@@ -19,7 +19,7 @@ from .config import settings
 
 log = logging.getLogger("fedibooru")
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def _aliases_and_implications(conn) -> None:
@@ -31,7 +31,13 @@ def _booru_css(conn) -> None:
     conn.exec_driver_sql("ALTER TABLE boorus ADD COLUMN css TEXT NOT NULL DEFAULT ''")
 
 
-MIGRATIONS: dict[int, Callable] = {2: _aliases_and_implications, 3: _booru_css}
+def _people_s_looks(conn) -> None:
+    conn.exec_driver_sql("ALTER TABLE users ADD COLUMN theme VARCHAR NOT NULL DEFAULT ''")
+    conn.exec_driver_sql("ALTER TABLE users ADD COLUMN accent VARCHAR NOT NULL DEFAULT ''")
+    conn.exec_driver_sql("ALTER TABLE users ADD COLUMN own_look BOOLEAN NOT NULL DEFAULT 0")
+
+
+MIGRATIONS: dict[int, Callable] = {2: _aliases_and_implications, 3: _booru_css, 4: _people_s_looks}
 
 
 class Base(DeclarativeBase):
