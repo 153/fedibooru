@@ -165,3 +165,4 @@ main.front .counter { margin-bottom: 1.5rem; }
 .comment.recent { display: flex; gap: .9rem; align-items: flex-start; }
 .comment.recent .thumb { flex: none; } .comment.recent .thumb img { display: block; width: 90px; height: 90px; object-fit: contain; background: var(--sheet); border-radius: 4px; }
 .comment.recent > div { min-width: 0; }
+textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: .9rem; tab-size: 2; }

@@ -7,6 +7,7 @@
   <link rel="icon" href="{{ static_url('icon.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ static_url('style.css') }}">
   <script src="{{ static_url('site.js') }}" defer></script>
+  {% if booru and booru.local and booru.css %}<link rel="stylesheet" href="{{ booru.path }}/style.css?v={{ booru.css_version }}">{% endif %}
   {% block head %}{% endblock %}
 </head>
 <body>

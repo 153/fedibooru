@@ -19,7 +19,7 @@ from .config import settings
 
 log = logging.getLogger("fedibooru")
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def _aliases_and_implications(conn) -> None:
@@ -27,7 +27,11 @@ def _aliases_and_implications(conn) -> None:
     Base.metadata.create_all(conn, tables=[TagAlias.__table__, TagImplication.__table__])
 
 
-MIGRATIONS: dict[int, Callable] = {2: _aliases_and_implications}
+def _booru_css(conn) -> None:
+    conn.exec_driver_sql("ALTER TABLE boorus ADD COLUMN css TEXT NOT NULL DEFAULT ''")
+
+
+MIGRATIONS: dict[int, Callable] = {2: _aliases_and_implications, 3: _booru_css}
 
 
 class Base(DeclarativeBase):

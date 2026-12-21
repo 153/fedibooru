@@ -643,3 +643,27 @@ def test_front_page_and_recent_comments(ann, bob, guest):
     assert "Lovely cat" in seen and "Rude dog" not in seen                   # not on posts they can't see
     ann.wants("explicit")
     assert "Rude dog" in ann.get(f"/b/{b}/comments")
+
+
+def test_booru_css(ann, bob, guest):
+    b = ann.booru()
+    settings_page = f"/b/{b}/settings"
+    assert f"/b/{b}/style.css" not in guest.get(f"/b/{b}")
+    good = ".counter img { background: light-dark(transparent, #fff); }\r\n.front-title { color: red; }"
+    assert bob.post(f"/b/{b}/css", page=f"/b/{b}", css=good).status_code == 403
+    ann.post(f"/b/{b}/css", page=settings_page, css=good)
+    front = guest.get(f"/b/{b}")
+    link = re.search(rf'href="(/b/{b}/style\.css\?v=\w+)"', front).group(1)
+    assert link in guest.get(f"/b/{b}/posts") and link in guest.get(f"/b/{b}/tags")
+    style = guest.c.get(link)
+    assert style.headers["content-type"].startswith("text/css") and style.text == good.replace("\r\n", "\n")
+    for bad in ("a { background: url(https://example.com/x.png) }", "a { background: URL( //x ) }", "@import 'x.css';",
+                "a { background: \\75 rl(x) }", "a { background-image: image-set('x.png' 1x) }", "</style><script>"):
+        ann.post(f"/b/{b}/css", page=settings_page, css="b { color: blue }\n" + bad)
+        said = ann.get(settings_page).replace("&#39;", "'").replace("&lt;", "<")
+        assert "Line 2 has" in said and "can't load anything" in said, bad
+        assert "b { color: blue }" in said                               # what they typed is kept to fix
+    assert guest.c.get(link).text == good.replace("\r\n", "\n")
+    assert guest.c.get(f"/b/nosuchbooru/style.css").status_code == 404
+    ann.post(f"/b/{b}/css", page=settings_page, css="  ")
+    assert f"/b/{b}/style.css" not in guest.get(f"/b/{b}") and "took away the CSS" in guest.get("/log")

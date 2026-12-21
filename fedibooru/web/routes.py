@@ -398,7 +398,30 @@ def moderated(request: Request, db: Session, user: User, handle: str) -> Booru:
 def booru_settings_page(request: Request, handle: str, user: User = Depends(require_user), db: Session = Depends(get_db)):
     booru = moderated(request, db, user, handle)
     return render(request, "booru_settings.html", user, booru=booru, people=boorus.people(db, booru),
-                  used=posts.used(db, Post.booru_id == booru.id), digits=boorus.digits(db, booru))
+                  used=posts.used(db, Post.booru_id == booru.id), digits=boorus.digits(db, booru),
+                  css=request.session.pop("css_draft", None) or booru.css)
+
+
+@router.post("/b/{handle}/css", dependencies=FORM)
+def booru_css(request: Request, handle: str, css: str = Form(""), user: User = Depends(require_user), db: Session = Depends(get_db)):
+    booru = moderated(request, db, user, handle)
+    try:
+        boorus.set_css(db, user, booru, css)
+    except ServiceError as e:
+        db.rollback()
+        request.session["css_draft"] = css[:boorus.CSS_MOST + 1]          # so the work isn't lost
+        flash(request, e.message, "bad")
+        return go(f"{booru.path}/settings#css")
+    flash(request, "Saved." if booru.css else "The CSS is gone.")
+    return go(f"{booru.path}/settings#css")
+
+
+@router.get("/b/{handle}/style.css")
+def booru_style(handle: str, db: Session = Depends(get_db)):
+    booru = db.scalar(select(Booru).where(Booru.local, Booru.deleted.is_(False), Booru.name == handle.lower()))
+    if booru is None:
+        raise HTTPException(404, "There's no such booru here")
+    return Response(booru.css, media_type="text/css", headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 @router.post("/b/{handle}/counter", dependencies=FORM)

@@ -246,6 +246,29 @@ def digits(db: Session, booru: Booru) -> list[str] | None:
     return json.loads(row.value) if row else None
 
 
+CSS_MOST = 50_000
+# A booru's CSS may change how its pages look, but not make visitors' browsers fetch anything: that would tell another
+# server who visits, and selectors can read what's in a page's forms out a picture at a time. So no url(), image-set()
+# or @import, and no backslashes, which could spell them another way.
+CSS_REFUSED = re.compile(r"url\(|image-set\(|image\(|cross-fade\(|src\(|@import|@namespace|\\|</", re.I)
+
+
+def set_css(db: Session, user: User, booru: Booru, text: str) -> None:
+    must_moderate(db, user, booru)
+    text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", (text or "").replace("\r\n", "\n")).strip()
+    if len(text) > CSS_MOST:
+        raise ServiceError(f"That's more than {CSS_MOST:,} characters of CSS.")
+    if bad := CSS_REFUSED.search(text):
+        line = text.count("\n", 0, bad.start()) + 1
+        raise ServiceError(f"Line {line} has “{bad.group(0)}”. A booru's CSS can't load anything from elsewhere, "
+                           "nor use backslashes: pictures go in the logo and counter settings.")
+    if text == booru.css:
+        return
+    booru.css = text
+    log(db, booru, user, "changed the CSS" if text else "took away the CSS")
+    db.commit()
+
+
 def set_digits(db: Session, user: User, booru: Booru, uploads: list[tuple[str, bytes]]) -> None:
     """Ten pictures, each with its digit in its file name, as in 0.gif or digit_7.png."""
     must_moderate(db, user, booru)

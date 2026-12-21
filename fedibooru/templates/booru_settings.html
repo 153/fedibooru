@@ -26,6 +26,13 @@
     <span class="hint">Ten pictures, chosen together, each named after its digit: 0.gif, 1.gif and so on to 9.gif. Up to 400 pixels and 500 kB each. Animated GIFs stay animated. Only use pictures you may share.</span></label>
   <button>Use them</button></form>
 {% if digits %}<form method="post" action="{{ booru.path }}/counter">{{ token(csrf) }}<button class="plain" name="drop" value="true">Go back to plain digits</button></form>{% endif %}
+<h2 id="css">CSS</h2>
+<p>Your own styles, for every page of this booru. They come after the site's, so they win.</p>
+<form method="post" action="{{ booru.path }}/css" class="stack">{{ token(csrf) }}
+  <label>CSS <textarea name="css" rows="10" class="code" autocapitalize="off" spellcheck="false" placeholder="/* For example: */
+.front-title { font-family: serif; }">{{ css }}</textarea>
+    <span class="hint">It can't load pictures, fonts or anything else from elsewhere, so <code>url()</code> and <code>@import</code> aren't allowed, nor backslashes. For something different in dark mode, use <code>light-dark(light, dark)</code>: <code>.counter img { background: light-dark(transparent, #fff); }</code> puts dark counter pictures on white in dark mode only. Up to 50,000 characters.</span></label>
+  <button>Save</button></form>
 <h2 id="people">People</h2>
 <ul class="rows">{% for r in people %}<li>{{ person(r.user) }} <span class="mark">{{ ROLES[r.role] }}</span>
   <form class="inline" method="post" action="{{ booru.path }}/role">{{ token(csrf) }}<input type="hidden" name="who" value="{{ r.user.username }}@{{ r.user.domain }}"><button class="small plain" name="role" value="">Take away</button></form></li>{% endfor %}</ul>

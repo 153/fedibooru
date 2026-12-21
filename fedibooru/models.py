@@ -71,6 +71,7 @@ class Booru(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     rules: Mapped[str] = mapped_column(Text, default="")
     accent: Mapped[str] = mapped_column(default="")
+    css: Mapped[str] = mapped_column(Text, default="", server_default="")   # its moderators' own styles; not federated
     logo: Mapped[str | None]                                       # here: a file's name. Elsewhere: an address
     max_rating: Mapped[str] = mapped_column(default="safe")
     upload_policy: Mapped[str] = mapped_column(default="review")   # anyone, review, approved
@@ -96,6 +97,11 @@ class Booru(Base):
     @property
     def path(self) -> str:
         return f"/b/{self.handle}"
+
+    @property
+    def css_version(self) -> str:
+        """Changes when the CSS does, so that browsers fetch it again."""
+        return hashlib.sha256(self.css.encode()).hexdigest()[:10]
 
     @property
     def catalog(self) -> str:
