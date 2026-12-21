@@ -152,7 +152,7 @@ def all_posts(request: Request, q: str = "", page: int = 1, user: User | None = 
         return go(f"/b/{q.strip().lstrip('!')}")
     page = min(max(page, 1), 1000)
     found, total = search.find(db, q, None, user, page)
-    return render(request, "posts.html", user, booru=None, posts=found, total=total, page=page, q=q, side=search.tags_among(db, found))
+    return render(request, "posts.html", user, booru=None, posts=found, total=total, page=page, q=q, size=settings.posts_per_page, side=search.tags_among(db, found))
 
 
 @router.get("/random")
@@ -268,7 +268,7 @@ def catalog(request: Request, handle: str, q: str = "", page: int = 1, user: Use
     if booru.local and len(words) == 1 and not any(c in words[0] for c in ":*-~"):   # one tag: what it's about
         wiki_name = tagwiki.name_of(db, booru, words[0])
         wiki = tagwiki.page(db, booru, wiki_name)
-    return render(request, "posts.html", user, booru=booru, posts=found, total=total, page=page, q=q,
+    return render(request, "posts.html", user, booru=booru, posts=found, total=total, page=page, q=q, size=booru.page_size,
                   side=search.tags_among(db, found), follow=boorus.following(db, user, booru),
                   moderates=boorus.moderates(db, user, booru), bulk=posts.may_bulk(db, user, booru),
                   wiki=wiki if wiki and wiki.text else None, wiki_name=wiki_name)
@@ -430,7 +430,7 @@ def booru_comments(request: Request, handle: str, page: int = 1, user: User | No
     booru = booru_at(request, db, user, handle)
     page = min(max(page, 1), 10_000)
     rows, total = comments.recent(db, booru, user, page)
-    return render(request, "booru_comments.html", user, booru=booru, rows=rows, total=total, page=page, size=comments.PAGE)
+    return render(request, "booru_comments.html", user, booru=booru, rows=rows, total=total, page=page, size=settings.comments_per_page)
 
 
 @router.post("/b/{handle}/bulk-tags", dependencies=FORM)
@@ -619,12 +619,14 @@ def booru_counter(request: Request, handle: str, digit: list[UploadFile] = File(
 def booru_settings(request: Request, handle: str, title: str = Form(""), description: str = Form(""), rules: str = Form(""),
                    accent: str = Form(""), max_rating: str = Form("safe"), upload_policy: str = Form("review"),
                    comment_policy: str = Form("anyone"), listed: bool = Form(False), remote_votes: bool = Form(False),
+                   posts_per_page: str | None = Form(None), page_size_sent: bool = Form(False),
                    drop_logo: bool = Form(False),
                    logo: UploadFile | None = File(None), user: User = Depends(require_user), db: Session = Depends(get_db)):
     booru = moderated(request, db, user, handle)
     boorus.update(db, user, booru, logo.file.read(2_000_001) if logo and logo.filename else None, drop_logo, title=title,
                   description=description, rules=rules, accent=accent, max_rating=max_rating, upload_policy=upload_policy,
-                  comment_policy=comment_policy, listed=listed, remote_votes=remote_votes)
+                  comment_policy=comment_policy, listed=listed, remote_votes=remote_votes,
+                  **({"posts_per_page": posts_per_page or ""} if page_size_sent or posts_per_page else {}))
     flash(request, "Saved.")
     return go(f"{booru.path}/settings")
 

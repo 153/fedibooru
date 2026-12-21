@@ -37,6 +37,6 @@
   {% if posts %}{{ grid(posts, q, show_booru=not booru, pick="bulk" if bulk else "") }}
   {% elif q %}<p class="empty">Nothing has all of that. Try fewer tags, or see <a href="/help">how searching works</a>.</p>
   {% else %}<p class="empty">No posts yet.{% if booru %} <a href="{{ booru.path }}/upload">Add the first picture.</a>{% endif %}</p>{% endif %}
-  {{ pager(path, page, total, 42, q) }}
+  {{ pager(path, page, total, size, q) }}
 </div>
 {% endblock %}

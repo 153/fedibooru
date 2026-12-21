@@ -81,6 +81,12 @@ class Booru(Base):
     upload_policy: Mapped[str] = mapped_column(default="review")   # anyone, review, approved
     comment_policy: Mapped[str] = mapped_column(default="anyone")  # anyone, boorus, nobody
     remote_votes: Mapped[bool] = mapped_column(default=True, server_default="1")   # counts votes from other servers
+    posts_per_page: Mapped[int | None]                             # None: the server's
+
+    @property
+    def page_size(self) -> int:
+        from .config import settings
+        return self.posts_per_page or settings.posts_per_page
     max_file_bytes: Mapped[int | None]
     listed: Mapped[bool] = mapped_column(default=True)
     deleted: Mapped[bool] = mapped_column(default=False)

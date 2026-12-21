@@ -916,3 +916,47 @@ def test_api_writing(ann, bob, guest):
     r = c.delete(f"/b/{b}/posts/1.json", params=auth)                     # not theirs
     assert r.status_code == 403 and "Only the uploader" in r.json()["message"]
     assert c.delete(f"/b/{b}/posts/{n}.json", params=auth).json() == {"success": True} and found(b, "bird") == []
+
+
+def test_admin_settings_and_page_sizes(admin, ann, bob):
+    from fedibooru.config import settings
+    b = ann.booru()
+    for _ in range(5):
+        ann.upload(b, "cat")
+    page = admin.get("/admin")
+    assert 'id="pages"' in page and 'name="posts_per_page" value="42"' in page and "Go back to config.toml" not in page
+    assert bob.post("/admin/settings/pages", page="/", posts_per_page="5", comments_per_page="5").status_code == 403
+    try:
+        admin.post("/admin/settings/pages", page="/admin", posts_per_page="2", comments_per_page="30")
+        catalog = ann.get(f"/b/{b}/posts")
+        assert catalog.count('loading="lazy"') == 2 and "page=3" in catalog
+        assert "Go back to config.toml" in admin.get("/admin") and "posts on a page of search results from 42 to 2" in admin.get("/log")
+        r = admin.post("/admin/settings/pages", page="/admin", posts_per_page="0", comments_per_page="30")
+        assert r.status_code == 400 and "from 1 to 500" in r.text and settings.posts_per_page == 2
+
+        ann.post(f"/b/{b}/settings", page=f"/b/{b}/settings", title="T", max_rating="safe", upload_policy="anyone",
+                 comment_policy="anyone", listed="true", remote_votes="true", posts_per_page="4")      # the booru's own
+        assert ann.get(f"/b/{b}/posts").count('loading="lazy"') == 4 and 'value="4"' in ann.get(f"/b/{b}/settings")
+        r = ann.post(f"/b/{b}/settings", page=f"/b/{b}/settings", title="T", max_rating="safe", upload_policy="anyone",
+                     comment_policy="anyone", listed="true", remote_votes="true", posts_per_page="9999")
+        assert r.status_code == 400
+        ann.post(f"/b/{b}/settings", page=f"/b/{b}/settings", title="T", max_rating="safe", upload_policy="anyone",
+                 comment_policy="anyone", listed="true", remote_votes="true", posts_per_page="", page_size_sent="true")
+        assert ann.get(f"/b/{b}/posts").count('loading="lazy"') == 2                                # the server's again
+
+        limits = {f"limit_{k}": "100" for k in ("uploads", "comments", "tag_changes", "wiki_edits", "votes", "flags", "reports", "signups")}
+        admin.post("/admin/settings/limits", page="/admin", **{**limits, "limit_uploads": "1"})
+        bob.upload(b, "dog")
+        bob.upload(b, "dog", status=429)
+        admin.post("/admin/settings/joining", page="/admin", booru_creation="admins", boorus_per_day="3")
+        assert not settings.open_signups and settings.booru_creation == "admins"
+        r = bob.post("/new-booru", name="nope", title="Nope", upload_policy="anyone", max_rating="safe")
+        assert r.status_code == 403
+        admin.post("/admin/settings/site", page="/admin", name="Giko Booru Net", contact="")
+        assert "Giko Booru Net" in bob.get("/")
+    finally:
+        for section in ("site", "joining", "pages", "limits"):
+            admin.post(f"/admin/settings/{section}", page="/admin", action="reset")
+    assert settings.posts_per_page == 42 and settings.open_signups and settings.name == "Fedibooru"
+    from fedibooru import ratelimit
+    assert ratelimit.uploads.limit == settings.limit_uploads

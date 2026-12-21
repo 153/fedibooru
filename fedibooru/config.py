@@ -35,6 +35,18 @@ DEFAULTS: dict[str, Any] = {
     "person_storage_mb": 1000,    # 0: no limit
     "booru_storage_mb": 10000,    # 0: no limit
     "max_tags": 200,
+    # pages
+    "posts_per_page": 42,         # a booru can choose its own
+    "comments_per_page": 30,
+    # how many times someone may do something before they must wait (0: no limit)
+    "limit_uploads": 60,          # per person, in 10 minutes
+    "limit_comments": 20,         # per person, in 10 minutes
+    "limit_tag_changes": 200,     # per person, in 10 minutes
+    "limit_wiki_edits": 30,       # per person, in an hour
+    "limit_votes": 300,           # per person, in an hour
+    "limit_flags": 10,            # per person, in an hour
+    "limit_reports": 10,          # per address, in an hour
+    "limit_signups": 10,          # per address, in an hour
     # the server
     "base_url": "http://localhost:8000",
     "host": "127.0.0.1",
@@ -65,7 +77,7 @@ def _parse(key: str, value: Any, default: Any) -> Any:
             return bool(value)
         if isinstance(default, (int, float)):
             number = type(default)(value)
-            if number < 0:
+            if number < 0 or (key in ("posts_per_page", "comments_per_page") and not 1 <= number <= 500):
                 raise ValueError
             return number
     except (TypeError, ValueError):
@@ -96,6 +108,16 @@ class Settings:
     person_storage_mb: int
     booru_storage_mb: int
     max_tags: int
+    posts_per_page: int
+    comments_per_page: int
+    limit_uploads: int
+    limit_comments: int
+    limit_tag_changes: int
+    limit_wiki_edits: int
+    limit_votes: int
+    limit_flags: int
+    limit_reports: int
+    limit_signups: int
     base_url: str
     host: str
     port: int

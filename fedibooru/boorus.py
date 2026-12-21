@@ -24,6 +24,7 @@ COMMENT_POLICIES = {"anyone": "Anyone, from any Fediverse software", "boorus": "
                     "nobody": "Nobody"}
 ACCENTS = ("red", "orange", "gold", "green", "teal", "blue", "violet", "pink", "grey")
 ROLES = {"moderator": "Moderator", "approved": "Approved", "banned": "Banned"}
+MOST_PER_PAGE = 500
 
 
 def log(db: Session, booru: Booru | None, user: User | None, action: str) -> None:
@@ -75,6 +76,11 @@ def _set(booru: Booru, **values) -> None:
             raise ServiceError("That isn't one of the choices.")
     if "max_rating" in values and RATINGS.index(values["max_rating"]) > RATINGS.index(settings.max_rating):
         raise ServiceError(f"This server only allows posts rated up to “{settings.max_rating}”.")
+    if "posts_per_page" in values:
+        wanted = str(values["posts_per_page"] or "").strip()
+        if wanted and not (wanted.isdigit() and 1 <= int(wanted) <= MOST_PER_PAGE):
+            raise ServiceError(f"Posts on a page: give a number from 1 to {MOST_PER_PAGE}, or leave it empty for the server's.")
+        values["posts_per_page"] = int(wanted) if wanted else None
     if "title" in values:
         values["title"] = clean_line(values["title"], 100) or booru.name
     for key, most in {"description": 500, "rules": 5000}.items():
@@ -308,6 +314,8 @@ def load_admin_settings(db: Session) -> None:
         settings.max_rating = row.value
     if row := db.get(KeyValue, "forbidden_tags"):
         settings.forbidden_tags = row.value
+    from . import sitesettings
+    sitesettings.load(db)
 
 
 def _save(db: Session, key: str, value: str) -> None:

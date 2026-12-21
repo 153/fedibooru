@@ -19,7 +19,7 @@ from .config import settings
 
 log = logging.getLogger("fedibooru")
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 
 def _aliases_and_implications(conn) -> None:
@@ -72,9 +72,13 @@ def _remote_votes(conn) -> None:
     conn.exec_driver_sql("ALTER TABLE boorus ADD COLUMN remote_votes BOOLEAN NOT NULL DEFAULT 1")
 
 
+def _booru_page_size(conn) -> None:
+    conn.exec_driver_sql("ALTER TABLE boorus ADD COLUMN posts_per_page INTEGER")
+
+
 MIGRATIONS: dict[int, Callable] = {2: _aliases_and_implications, 3: _booru_css, 4: _people_s_looks, 5: _tag_wiki,
                                    6: _pools_parents_and_api, 7: _votes_and_flags,
-                                   8: _remote_votes}
+                                   8: _remote_votes, 9: _booru_page_size}
 
 
 class Base(DeclarativeBase):

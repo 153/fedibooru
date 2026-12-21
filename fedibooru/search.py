@@ -15,7 +15,6 @@ from .files import MEDIA_TYPES
 from .models import Booru, Favourite, Flag, PoolPost, Post, PostTag, Tag, TagAlias, User
 from .tags import PREFIXES, clean_name
 
-PAGE = 42
 MOST_COUNTED = 10_000             # beyond this many results, we only say "more than"
 _COMPARE = {">=": operator.ge, "<=": operator.le, ">": operator.gt, "<": operator.lt, "": operator.eq}
 _NUMBERS = {"score": Post.score, "favcount": Post.fav_count, "upvotes": Post.up_votes, "downvotes": Post.down_votes,
@@ -186,8 +185,10 @@ def build(db: Session, q: Query, booru: Booru | None, user: User | None, ratings
 
 
 def find(db: Session, text: str, booru: Booru | None, user: User | None, page: int = 1,
-         size: int = PAGE) -> tuple[list[Post], int]:
-    """A page of results, and how many there are in all (no more than MOST_COUNTED + 1)."""
+         size: int | None = None) -> tuple[list[Post], int]:
+    """A page of results, and how many there are in all (no more than MOST_COUNTED + 1). `size`: as many as the booru,
+    or the server, shows on a page."""
+    size = size or (booru.page_size if booru is not None else settings.posts_per_page)
     query = build(db, parse(text), booru, user)
     if query is None:
         return [], 0

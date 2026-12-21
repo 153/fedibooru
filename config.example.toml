@@ -1,5 +1,8 @@
 # Copy to config.toml in the directory you start fedibooru from. Everything is optional;
 # the values shown are the defaults. Restart the server after changing anything.
+#
+# Admins can change the settings down to the server section on the admin page, without a restart. What they save there
+# wins over this file, until they choose "Go back to config.toml's" for that part of the page.
 
 # name = "Fedibooru"             # shown in the header
 # contact = ""                   # shown on every page, for reports and takedown requests
@@ -23,6 +26,19 @@
 # person_storage_mb = 1000       # for everything one person has uploaded here; 0: no limit
 # booru_storage_mb = 10000       # for each booru; 0: no limit
 # max_tags = 200                 # per post
+
+# posts_per_page = 42            # on a page of search results; each booru can choose its own
+# comments_per_page = 30         # on a page of a booru's recent comments
+
+# How many times someone may do something before they must wait. 0: no limit.
+# limit_uploads = 60             # per person, in 10 minutes
+# limit_comments = 20            # per person, in 10 minutes
+# limit_tag_changes = 200        # per person, in 10 minutes
+# limit_wiki_edits = 30          # per person, in an hour
+# limit_votes = 300              # per person, in an hour
+# limit_flags = 10               # per person, in an hour
+# limit_reports = 10             # per address, in an hour
+# limit_signups = 10             # per address, in an hour
 
 # Federation needs a real https:// domain. Don't change it once other servers have seen it.
 # base_url = "http://localhost:8000"

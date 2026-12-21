@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import accounts, boorus, captcha, ratelimit, reports, tags, themes
+from .. import accounts, boorus, captcha, ratelimit, reports, sitesettings, tags, themes
 from ..config import settings
 from ..db import get_db
 from ..errors import ServiceError
@@ -230,8 +231,22 @@ def admin_page(request: Request, user: User = Depends(require_admin), db: Sessio
                         .order_by(User.id.desc()).limit(100)).all()
     return render(request, "admin.html", user, people=people, blocked=db.scalars(select(BlockedServer).order_by(BlockedServer.domain)).all(),
                   total=db.scalar(select(func.count()).select_from(User).where(User.local, User.is_bot.is_(False), User.deleted.is_(False))),
-                  used=used(db), forbidden=sorted(tags.forbidden()),
+                  used=used(db), forbidden=sorted(tags.forbidden()), sections=sitesettings.SECTIONS, saved=sitesettings.saved(db),
                   missing=[t for t in tags.DEFAULT_FORBIDDEN if t not in tags.forbidden()])
+
+
+@router.post("/admin/settings/{section}", dependencies=FORM)
+async def admin_settings(request: Request, section: str, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    form = dict((await request.form()).items())
+
+    def work() -> str:
+        if form.get("action") == "reset":
+            sitesettings.reset(db, user, section)
+            return "Back to config.toml's settings."
+        changed = sitesettings.save(db, user, section, form)
+        return "Saved." if changed else "Nothing changed."
+    flash(request, await run_in_threadpool(work))
+    return back_to(f"/admin#{section}")
 
 
 @router.post("/admin/rating", dependencies=FORM)

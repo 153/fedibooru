@@ -14,6 +14,9 @@
   <label>Who can comment <select name="comment_policy">{% for k, label in COMMENT_POLICIES.items() %}<option value="{{ k }}"{% if k == booru.comment_policy %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
   <label>Highest rating <select name="max_rating">{% for r in RATINGS if RATINGS.index(r) <= RATINGS.index(settings.max_rating) %}<option{% if r == booru.max_rating %} selected{% endif %}>{{ r }}</option>{% endfor %}</select>
     <span class="hint">Posts that are already here keep their rating.</span></label>
+  <input type="hidden" name="page_size_sent" value="true">
+  <label>Posts on a page of search results <input type="number" name="posts_per_page" min="1" max="500" class="short" value="{{ booru.posts_per_page or '' }}" placeholder="{{ settings.posts_per_page }}">
+    <span class="hint">Empty: the server's, now {{ settings.posts_per_page }}.</span></label>
   <label class="check"><input type="checkbox" name="listed" value="true"{% if booru.listed %} checked{% endif %}> Show it in the list of boorus and in searches of the whole server</label>
   <label class="check"><input type="checkbox" name="remote_votes" value="true"{% if booru.remote_votes %} checked{% endif %}> Count votes from people on other servers</label>
   <button>Save</button>

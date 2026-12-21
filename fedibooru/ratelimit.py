@@ -7,6 +7,8 @@ import threading
 import time
 from collections import deque
 
+from .config import settings
+
 
 
 class Limiter:
@@ -18,7 +20,9 @@ class Limiter:
         self._lock = threading.Lock()
 
     def wait(self, key: tuple) -> int:
-        """Seconds until another event is allowed; 0 if one is allowed now."""
+        """Seconds until another event is allowed; 0 if one is allowed now. A limit of 0 means no limit."""
+        if self.limit <= 0:
+            return 0
         now = time.monotonic()
         with self._lock:
             q = self._events.get(key)
@@ -50,16 +54,17 @@ class Limiter:
 
 wrong_passwords_account = Limiter(5, 15 * 60)     # (username, address)
 wrong_passwords_address = Limiter(20, 15 * 60)    # (address,)
-signups = Limiter(10, 3600)                       # (address,)
+signups = Limiter(settings.limit_signups, 3600)               # (address,)
 fetches_guest = Limiter(30, 3600)                 # opening pages this server hasn't fetched yet
 fetches_member = Limiter(300, 3600)
-uploads = Limiter(60, 10 * 60)                    # (person,)
-comments = Limiter(20, 10 * 60)                   # (person,)
-tag_changes = Limiter(200, 10 * 60)               # (person,)
-wiki_edits = Limiter(30, 3600)                    # (person,)
-reports = Limiter(10, 3600)                       # (address,)
-votes = Limiter(300, 3600)                        # (person,)
-flags = Limiter(10, 3600)                         # (person,)
+# These can be changed on the admin page: see sitesettings.apply_limits
+uploads = Limiter(settings.limit_uploads, 10 * 60)            # (person,)
+comments = Limiter(settings.limit_comments, 10 * 60)          # (person,)
+tag_changes = Limiter(settings.limit_tag_changes, 10 * 60)    # (person,)
+wiki_edits = Limiter(settings.limit_wiki_edits, 3600)         # (person,)
+reports = Limiter(settings.limit_reports, 3600)               # (address,)
+votes = Limiter(settings.limit_votes, 3600)                   # (person,)
+flags = Limiter(settings.limit_flags, 3600)                   # (person,)
 
 
 def minutes(seconds: int) -> str:

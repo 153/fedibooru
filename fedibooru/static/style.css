@@ -223,3 +223,5 @@ table.bars .n, .ranks .n { color: var(--faint); font-variant-numeric: tabular-nu
 .votes button.plain { color: var(--faint); } .votes button.plain[aria-pressed=true] { color: var(--accent); }
 .flag-list { list-style: none; padding: 0; } .flag-list li { display: flex; gap: .8rem; align-items: flex-start; margin-bottom: .8rem; }
 .flag-list img { max-width: 100px; max-height: 100px; }
+input.short, .stack label > input.short { width: 8rem; max-width: 100%; }
+.contents { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: 0 0 1rem; }

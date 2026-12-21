@@ -6,12 +6,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import boorus, ratelimit, urls
+from .config import settings
 from .errors import ServiceError
 from .models import Booru, Comment, Post, User
 from .text import clean_text
 
 MOST = 5000
-PAGE = 30
 
 
 def on(db: Session, post: Post, user: User | None) -> list[Comment]:
@@ -107,7 +107,8 @@ def recent(db: Session, booru: Booru, user: User | None, page: int = 1) -> tuple
         return [], 0
     query = select(Comment).where(Comment.status == "shown", Comment.post_id.in_(seen.order_by(None)))
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
-    rows = db.scalars(query.order_by(Comment.published_at.desc(), Comment.id.desc()).limit(PAGE).offset(PAGE * (page - 1)))
+    size = settings.comments_per_page
+    rows = db.scalars(query.order_by(Comment.published_at.desc(), Comment.id.desc()).limit(size).offset(size * (page - 1)))
     return list(rows), total
 
 

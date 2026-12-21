@@ -1,7 +1,20 @@
 {% extends "base.html" %}{% from "macros.html" import token, person, when %}
 {% block title %}Admin{% endblock %}
 {% block main %} class="narrow"{% endblock %}
-{% block content %}<h1>Admin</h1><p>{{ many(total, 'account', 'accounts') }}. Pictures here take up {{ used|size }}. <a href="/reports">Reports</a></p>
+{% block content %}<h1>Admin</h1><p>{{ many(total, 'account', 'accounts') }}. Pictures here take up {{ used|size }}. <a href="/reports">Reports</a> · <a href="/log">Moderation log</a></p>
+<nav class="contents" aria-label="On this page">{% for key, (title, _, _) in sections.items() %}<a href="#{{ key }}">{{ title }}</a>{% endfor %}<a href="#rating">Highest rating</a><a href="#forbidden">Forbidden tags</a><a href="#people">People</a><a href="#servers">Blocked servers</a></nav>
+<p class="hint">Settings saved here take effect at once and win over config.toml.</p>
+{% for key, (title, about, fields) in sections.items() %}
+<h2 id="{{ key }}">{{ title }}</h2>{% if about %}<p>{{ about }}</p>{% endif %}
+<form method="post" action="/admin/settings/{{ key }}" class="stack settings-form">{{ token(csrf) }}
+  {% for f in fields %}{% set value = settings[f.key] %}
+  {% if f.kind == 'bool' %}<label class="check"><input type="checkbox" name="{{ f.key }}" value="true"{% if value %} checked{% endif %}> {{ f.label }}{% if f.hint %} <span class="hint">{{ f.hint }}</span>{% endif %}</label>
+  {% elif f.kind == 'choice' %}<label>{{ f.label }} <select name="{{ f.key }}">{% for v, says in f.choices %}<option value="{{ v }}"{% if v == value %} selected{% endif %}>{{ says }}</option>{% endfor %}</select>{% if f.hint %} <span class="hint">{{ f.hint }}</span>{% endif %}</label>
+  {% elif f.kind == 'number' %}<label>{{ f.label }} <input type="number" name="{{ f.key }}" value="{{ value }}" min="{{ f.low }}" max="{{ f.high }}" class="short" required>{% if f.hint %} <span class="hint">{{ f.hint }}</span>{% endif %}</label>
+  {% else %}<label>{{ f.label }} <input name="{{ f.key }}" value="{{ value }}" maxlength="200"{% if f.key == 'name' %} required{% endif %}>{% if f.hint %} <span class="hint">{{ f.hint }}</span>{% endif %}</label>{% endif %}
+  {% endfor %}
+  <p><button>Save</button>{% if fields|selectattr('key', 'in', saved)|list %} <button class="plain" name="action" value="reset" formnovalidate>Go back to config.toml's</button>{% endif %}</p>
+</form>{% endfor %}
 <h2 id="rating">Highest rating</h2>
 <form method="post" action="/admin/rating" class="stack">{{ token(csrf) }}
   <fieldset class="choices"><legend>Posts on this server can be rated up to</legend>
@@ -17,10 +30,10 @@
   <label>Tags <textarea name="forbidden" rows="3" autocapitalize="off" spellcheck="false">{{ forbidden|join(' ') }}</textarea>
     <span class="hint">Separated by spaces. Posts that already have a tag you add stay until someone removes them.</span></label>
   <p><button>Save</button>{% if missing %} <button class="plain" name="defaults" value="true">Put back the usual list</button>{% endif %}</p></form>
-<h2>People</h2>
+<h2 id="people">People</h2>
 <form method="post" action="/admin/person" class="inline-form">{{ token(csrf) }}<label>Name <input name="who" placeholder="name, or name@server" autocapitalize="off" required></label>
 <label>Action <select name="action"><option value="suspend">suspend</option><option value="restore">lift the suspension</option><option value="admin">make an admin</option></select></label><button>Do it</button></form>
 <ul class="rows">{% for p in people %}<li>{{ person(p) }}{% if p.is_admin %} <span class="mark">admin</span>{% endif %}{% if p.suspended %} <span class="mark">suspended</span>{% endif %} <span class="meta">joined {{ when(p.created_at) }}</span></li>{% endfor %}</ul>
-<h2>Blocked servers</h2>
+<h2 id="servers">Blocked servers</h2>
 <form method="post" action="/admin/server" class="inline-form">{{ token(csrf) }}<label>Server <input name="domain" placeholder="example.com" autocapitalize="off" required></label><button name="action" value="block">Block</button></form>
 <ul class="rows">{% for b in blocked %}<li>{{ b.domain }} <form class="inline" method="post" action="/admin/server">{{ token(csrf) }}<input type="hidden" name="domain" value="{{ b.domain }}"><button class="small" name="action" value="unblock">Unblock</button></form></li>{% else %}<li>None.</li>{% endfor %}</ul>{% endblock %}
