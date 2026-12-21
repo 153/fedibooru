@@ -60,6 +60,11 @@
     {% endif %}
   </nav>
 </header>{% endblock %}
+{% if settings.read_only or settings.notice %}<p class="site-notice" role="note">{% if settings.read_only %}<strong>This server is read-only for now.</strong> {% endif %}{{ settings.notice }}</p>{% endif %}
+{% if booru and booru.local and (booru.notice or booru.uploads_paused or booru.comments_paused) %}<p class="site-notice booru-notice" role="note">
+  {%- if booru.uploads_paused and booru.comments_paused %}<strong>Uploads, tag changes and comments are paused for now.</strong>
+  {%- elif booru.uploads_paused %}<strong>Uploads and tag changes are paused for now.</strong>
+  {%- elif booru.comments_paused %}<strong>Comments are paused for now.</strong>{% endif %} {{ booru.notice }}</p>{% endif %}
 <main id="content"{% block main %}{% endblock %}>
   {% for kind, message in flashes %}<p class="flash {{ kind }}" role="status">{{ message }}</p>{% endfor %}
   {% block content %}{% endblock %}

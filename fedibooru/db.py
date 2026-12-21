@@ -19,7 +19,7 @@ from .config import settings
 
 log = logging.getLogger("fedibooru")
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 
 def _aliases_and_implications(conn) -> None:
@@ -76,9 +76,15 @@ def _booru_page_size(conn) -> None:
     conn.exec_driver_sql("ALTER TABLE boorus ADD COLUMN posts_per_page INTEGER")
 
 
+def _booru_switches(conn) -> None:
+    for column in ("uploads_paused", "comments_paused", "hold_all"):
+        conn.exec_driver_sql(f"ALTER TABLE boorus ADD COLUMN {column} BOOLEAN NOT NULL DEFAULT 0")
+    conn.exec_driver_sql("ALTER TABLE boorus ADD COLUMN notice TEXT NOT NULL DEFAULT ''")
+
+
 MIGRATIONS: dict[int, Callable] = {2: _aliases_and_implications, 3: _booru_css, 4: _people_s_looks, 5: _tag_wiki,
                                    6: _pools_parents_and_api, 7: _votes_and_flags,
-                                   8: _remote_votes, 9: _booru_page_size}
+                                   8: _remote_votes, 9: _booru_page_size, 10: _booru_switches}
 
 
 class Base(DeclarativeBase):

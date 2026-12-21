@@ -42,6 +42,8 @@ def create(db: Session, user: User, name: str, title: str, description: str = ""
     name = name.strip().lower().replace(" ", "_").replace("-", "_")
     if user.suspended or user.deleted:
         raise ServiceError("This account is suspended.", 403)
+    if settings.read_only and not user.is_admin:
+        raise ServiceError(read_only_message(), 503)
     if settings.booru_creation == "admins" and not user.is_admin:
         raise ServiceError("Only admins can start boorus on this server.", 403)
     if not valid_name(name):
@@ -104,6 +106,28 @@ def update(db: Session, user: User, booru: Booru, logo: bytes | None = None, dro
     outbound.wake()
 
 
+SWITCHES = {"uploads_paused": "pause uploads and tag changes", "comments_paused": "pause comments",
+            "hold_all": "hold everything for review"}
+
+
+def set_switches(db: Session, user: User, booru: Booru, notice: str, **switches: bool) -> list[str]:
+    """The booru's emergency switches. Returns what changed, as words for the log."""
+    must_moderate(db, user, booru)
+    changed = [("turned on: " if on else "turned off: ") + SWITCHES[key] for key, on in switches.items()
+               if key in SWITCHES and bool(on) != getattr(booru, key)]
+    notice = clean_line(notice, 300)
+    if notice != booru.notice:
+        changed.append(f"set the notice to “{notice}”" if notice else "took the notice down")
+    for key, on in switches.items():
+        if key in SWITCHES:
+            setattr(booru, key, bool(on))
+    booru.notice = notice
+    if changed:
+        log(db, booru, user, "; ".join(changed))
+    db.commit()
+    return changed
+
+
 def delete_booru(db: Session, user: User, booru: Booru) -> None:
     """The posts go too, and their files."""
     from . import posts
@@ -138,8 +162,45 @@ def must_moderate(db: Session, user: User, booru: Booru) -> None:
         raise ServiceError("Only this booru's moderators can do that.", 403)
 
 
+def is_new(user: User) -> bool:
+    """An account made here in the last few hours (the admin page says how many). Admins never are."""
+    hours = settings.new_account_hours
+    return bool(hours) and user.local and not user.is_admin and user.created_at > utcnow() - timedelta(hours=hours)
+
+
+def held_back(db: Session, user: User, booru: Booru) -> bool:
+    """Whether everything from them waits for a moderator now, whatever they've done before, because a switch is on:
+    the booru holds everything, or the server holds young accounts. Not for its moderators."""
+    if moderates(db, user, booru):
+        return False
+    if booru.hold_all:
+        return True
+    days = settings.hold_new_days
+    return bool(days) and not user.is_admin and user.created_at > utcnow() - timedelta(days=days)
+
+
+LINK = re.compile(r"https?://|www\.|\b[a-z0-9-]+\.(?:com|net|org|ru|cn|xyz|top|io|info|biz|click|link|site|online|shop)\b", re.I)
+
+
+def check_links(db: Session, user: User, booru: Booru | None, *texts: str, before: str = "") -> None:
+    """New accounts can't post links, unless the admin page allows it. `before`: what the text was, so that changing a
+    text that has links already is fine, as long as no more are added."""
+    if settings.new_account_links or not is_new(user) or (booru is not None and moderates(db, user, booru)):
+        return
+    if sum(len(LINK.findall(t or "")) for t in texts) > len(LINK.findall(before or "")):
+        left = user.created_at + timedelta(hours=settings.new_account_hours) - utcnow()
+        raise ServiceError(f"New accounts can't post links yet. Try again in {max(1, round(left.total_seconds() / 3600))} "
+                           f"hours, or leave the link out.", 403)
+
+
+def read_only_message() -> str:
+    return "This server is read-only for now." + (f" {settings.notice}" if settings.notice else "")
+
+
 def known(db: Session, user: User, booru: Booru) -> bool:
     """Whether their uploads needn't wait for a moderator."""
+    if held_back(db, user, booru):
+        return False
     if booru.upload_policy == "anyone" or moderates(db, user, booru) or role(db, booru, user) in ("moderator", "approved"):
         return True
     live = db.scalar(select(func.count()).select_from(Post).where(
@@ -149,6 +210,8 @@ def known(db: Session, user: User, booru: Booru) -> bool:
 
 def heard(db: Session, user: User, booru: Booru) -> bool:
     """Whether their comments needn't wait: once one of theirs, or a post, has been approved."""
+    if held_back(db, user, booru):
+        return False
     return known(db, user, booru) or bool(
         db.scalar(select(Post.id).where(Post.booru_id == booru.id, Post.uploader_id == user.id, Post.status == "live").limit(1))
         or db.scalar(select(Comment.id).join(Post, Comment.post_id == Post.id).where(
@@ -162,6 +225,8 @@ def may_take_part(db: Session, user: User, booru: Booru) -> None:
         raise ServiceError("This account is suspended.", 403)
     if role(db, booru, user) == "banned":
         raise ServiceError("This account is banned from this booru.", 403)
+    if settings.read_only and not user.is_admin and not moderates(db, user, booru):
+        raise ServiceError(read_only_message(), 503)
 
 
 def may_upload(db: Session, user: User, booru: Booru) -> None:
@@ -170,6 +235,8 @@ def may_upload(db: Session, user: User, booru: Booru) -> None:
     if booru.local and booru.upload_policy == "approved" and not moderates(db, user, booru) \
             and role(db, booru, user) not in ("moderator", "approved"):
         raise ServiceError("Only people the moderators have approved can add to this booru.", 403)
+    if booru.local and booru.uploads_paused and not moderates(db, user, booru):
+        raise ServiceError("Uploads and tag changes are paused in this booru for now." + (f" {booru.notice}" if booru.notice else ""), 503)
 
 
 def set_role(db: Session, user: User, booru: Booru, who: User, new: str) -> None:

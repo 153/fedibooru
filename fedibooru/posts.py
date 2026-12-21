@@ -82,8 +82,12 @@ def upload(db: Session, user: User, booru: Booru, data: bytes, tag_text: str, ra
     boorus.may_upload(db, user, booru)
     _check_rating(booru, rating)
     names = tags.parse(tag_text) or {tags.UNTAGGED: None}
-    if wait := ratelimit.uploads.wait((user.id,)):
+    boorus.check_links(db, user, booru, description)
+    new = boorus.is_new(user) and not boorus.moderates(db, user, booru)
+    if wait := ratelimit.uploads.wait((user.id,)) or (new and ratelimit.new_uploads.wait((user.id,))):
         raise ServiceError(f"That's many uploads in a short time. Try again in {ratelimit.minutes(wait)}.", 429, wait)
+    if new:
+        ratelimit.new_uploads.count((user.id,))
     picture = files.read(data)
     source, description = clean_url(source), clean_text(description, MAX_DESCRIPTION)
     if booru.local:
@@ -193,6 +197,8 @@ def edit(db: Session, user: User, post: Post, tag_text: str, before: str, rating
            if n not in old or (t or "general") != (old[n] or "general")}
     take = [n for n in old if n not in wanted]
     source, description = clean_url(source), clean_text(description, MAX_DESCRIPTION)
+    if description != post.description:
+        boorus.check_links(db, user, post.booru, description, before=post.description)
     details = {k: v for k, v in {"rating": rating, "source": source, "description": description}.items() if v != getattr(post, k)}
     if not (put or take or details):
         return None

@@ -234,6 +234,8 @@ def _receive_once(db, method: str, path: str, headers, body: bytes, activity: di
 
 
 async def inbox(request: Request) -> Response:
+    if settings.federation_paused:                # an admin paused it: senders keep it and try again later
+        return Response("paused for now", status_code=503, headers={"Retry-After": "3600"})
     body = b""
     async for chunk in request.stream():
         body += chunk

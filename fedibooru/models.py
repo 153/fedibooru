@@ -82,6 +82,11 @@ class Booru(Base):
     comment_policy: Mapped[str] = mapped_column(default="anyone")  # anyone, boorus, nobody
     remote_votes: Mapped[bool] = mapped_column(default=True, server_default="1")   # counts votes from other servers
     posts_per_page: Mapped[int | None]                             # None: the server's
+    # switches for a flood of spam; moderators aren't stopped by them
+    uploads_paused: Mapped[bool] = mapped_column(default=False, server_default="0")     # uploads and tag changes
+    comments_paused: Mapped[bool] = mapped_column(default=False, server_default="0")
+    hold_all: Mapped[bool] = mapped_column(default=False, server_default="0")           # everything waits for a moderator
+    notice: Mapped[str] = mapped_column(Text, default="", server_default="")            # shown on its pages
 
     @property
     def page_size(self) -> int:

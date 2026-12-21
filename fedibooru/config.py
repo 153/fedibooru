@@ -35,6 +35,16 @@ DEFAULTS: dict[str, Any] = {
     "person_storage_mb": 1000,    # 0: no limit
     "booru_storage_mb": 10000,    # 0: no limit
     "max_tags": 200,
+    # for a flood of spam: see the admin page
+    "read_only": False,           # only moderators and admins can post, comment, tag or vote
+    "hold_new_days": 0,           # hold everything from accounts younger than this, on every booru; 0: don't
+    "federation_paused": False,   # tell other servers to send again later
+    "notice": "",                 # shown at the top of every page
+    # new accounts, for their first hours
+    "new_account_hours": 24,      # 0: no account counts as new
+    "new_limit_uploads": 10,      # per new account, in 10 minutes
+    "new_limit_comments": 5,      # per new account, in 10 minutes
+    "new_account_links": False,   # whether new accounts may put links in comments, descriptions, wiki pages and profiles
     # pages
     "posts_per_page": 42,         # a booru can choose its own
     "comments_per_page": 30,
@@ -108,6 +118,14 @@ class Settings:
     person_storage_mb: int
     booru_storage_mb: int
     max_tags: int
+    read_only: bool
+    hold_new_days: int
+    federation_paused: bool
+    notice: str
+    new_account_hours: int
+    new_limit_uploads: int
+    new_limit_comments: int
+    new_account_links: bool
     posts_per_page: int
     comments_per_page: int
     limit_uploads: int

@@ -631,6 +631,17 @@ def booru_settings(request: Request, handle: str, title: str = Form(""), descrip
     return go(f"{booru.path}/settings")
 
 
+@router.post("/b/{handle}/switches", dependencies=FORM)
+def booru_switches(request: Request, handle: str, uploads_paused: bool = Form(False), comments_paused: bool = Form(False),
+                   hold_all: bool = Form(False), notice: str = Form(""), user: User = Depends(require_user),
+                   db: Session = Depends(get_db)):
+    booru = moderated(request, db, user, handle)
+    changed = boorus.set_switches(db, user, booru, notice, uploads_paused=uploads_paused, comments_paused=comments_paused,
+                                  hold_all=hold_all)
+    flash(request, "Saved." if changed else "Nothing changed.")
+    return go(f"{booru.path}/settings#emergency")
+
+
 @router.post("/b/{handle}/role", dependencies=FORM)
 def set_role(request: Request, handle: str, who: str = Form(""), role: str = Form(""), user: User = Depends(require_user),
              db: Session = Depends(get_db)):

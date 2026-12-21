@@ -27,6 +27,18 @@
 # booru_storage_mb = 10000       # for each booru; 0: no limit
 # max_tags = 200                 # per post
 
+# For a flood of spam. Usually switched on the admin page instead.
+# read_only = false              # only moderators and admins can post, comment, tag or vote
+# hold_new_days = 0              # hold everything from accounts younger than this, on every booru; 0: don't
+# federation_paused = false      # tell other servers to send again later
+# notice = ""                    # shown at the top of every page
+
+# New accounts, for their first hours. Moderators and admins aren't held to these.
+# new_account_hours = 24         # 0: no account counts as new
+# new_limit_uploads = 10         # per new account, in 10 minutes
+# new_limit_comments = 5         # per new account, in 10 minutes
+# new_account_links = false      # whether they may put links in comments, descriptions, wiki pages and profiles
+
 # posts_per_page = 42            # on a page of search results; each booru can choose its own
 # comments_per_page = 30         # on a page of a booru's recent comments
 

@@ -34,12 +34,22 @@ class Field:
 
 
 SECTIONS: dict[str, tuple[str, str, list[Field]]] = {
+    "emergency": ("Emergency", "For a flood of spam. Each change takes effect at once and goes in the moderation log.", [
+        Field("open_signups", "Anyone can make an account", "Untick to close sign-ups."),
+        Field("read_only", "Read-only", "Only moderators and admins can upload, comment, tag, vote or start boorus. "
+                                         "Reports still work."),
+        Field("hold_new_days", "Hold everything from accounts younger than this many days",
+              "Their uploads and comments wait for a moderator on every booru, here and from other servers. 0: off.",
+              low=0, high=3650),
+        Field("federation_paused", "Pause federation", "Other servers are told to send again later, so nothing is lost. "
+                                                       "Sending from here goes on."),
+        Field("notice", "Notice", "Shown at the top of every page, to say what's going on. Empty: none."),
+    ]),
     "site": ("The site", "", [
         Field("name", "Name", "Shown in the header, page titles and to other servers."),
         Field("contact", "Contact address", "For reports and takedown requests, shown on every page. An email address or a link."),
     ]),
     "joining": ("Joining", "", [
-        Field("open_signups", "Anyone can make an account"),
         Field("captcha", "Ask for the letters in a picture when someone makes an account"),
         Field("booru_creation", "Who can start a booru", choices=(("members", "Anyone with an account"), ("admins", "Only admins"))),
         Field("boorus_per_day", "Boorus one person can start in a day", low=0, high=1000),
@@ -51,6 +61,13 @@ SECTIONS: dict[str, tuple[str, str, list[Field]]] = {
         Field("person_storage_mb", "Space for one person's uploads, in MB", "0: no limit.", low=0, high=10_000_000),
         Field("booru_storage_mb", "Space for one booru, in MB", "0: no limit.", low=0, high=10_000_000),
         Field("max_tags", "Most tags on one post", low=1, high=2000),
+    ]),
+    "newcomers": ("New accounts", "Accounts made here count as new for their first hours. Moderators and admins don't.", [
+        Field("new_account_hours", "Hours an account counts as new", "0: none do.", low=0, high=24 * 365),
+        Field("new_limit_uploads", "Uploads by a new account in 10 minutes", "0: no limit besides the usual.", low=0, high=100_000),
+        Field("new_limit_comments", "Comments by a new account in 10 minutes", "0: no limit besides the usual.", low=0, high=100_000),
+        Field("new_account_links", "New accounts may post links",
+              "In comments, descriptions, wiki pages and profiles. Spam is mostly links. A post's source is always allowed."),
     ]),
     "pages": ("Pages", "", [
         Field("posts_per_page", "Posts on a page of search results", "Each booru can choose its own.", low=1, high=500),
@@ -77,6 +94,7 @@ FROM_FILE = {key: getattr(settings, key) for key in FIELDS}
 def apply_limits() -> None:
     for name in ("uploads", "comments", "tag_changes", "wiki_edits", "votes", "flags", "reports", "signups"):
         getattr(ratelimit, name).limit = getattr(settings, f"limit_{name}")
+    ratelimit.new_uploads.limit, ratelimit.new_comments.limit = settings.new_limit_uploads, settings.new_limit_comments
 
 
 def load(db: Session) -> None:
@@ -110,7 +128,7 @@ def _check(field: Field, raw):
         if not field.low <= number <= field.high:
             raise ServiceError(f"{field.label}: give a number from {field.low:,} to {field.high:,}.")
         return number
-    text = clean_line(str(raw), 200)
+    text = clean_line(str(raw), 300)
     if field.key == "name" and not text:
         raise ServiceError("The site needs a name.")
     return _parse(field.key, text, DEFAULTS[field.key])

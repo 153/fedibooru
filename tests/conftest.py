@@ -14,6 +14,7 @@ os.environ.update({
     "FEDIBOORU_SECRET": "test-secret",
     "FEDIBOORU_DELIVERY": "0",
     "FEDIBOORU_CAPTCHA": "0",
+    "FEDIBOORU_NEW_ACCOUNT_HOURS": "0",            # every account here is new; test_new_accounts turns it on
     "FEDIBOORU_BOORUS_PER_DAY": "100",
     "FEDIBOORU_MAX_RATING": "explicit",
 })

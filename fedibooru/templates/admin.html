@@ -11,7 +11,7 @@
   {% if f.kind == 'bool' %}<label class="check"><input type="checkbox" name="{{ f.key }}" value="true"{% if value %} checked{% endif %}> {{ f.label }}{% if f.hint %} <span class="hint">{{ f.hint }}</span>{% endif %}</label>
   {% elif f.kind == 'choice' %}<label>{{ f.label }} <select name="{{ f.key }}">{% for v, says in f.choices %}<option value="{{ v }}"{% if v == value %} selected{% endif %}>{{ says }}</option>{% endfor %}</select>{% if f.hint %} <span class="hint">{{ f.hint }}</span>{% endif %}</label>
   {% elif f.kind == 'number' %}<label>{{ f.label }} <input type="number" name="{{ f.key }}" value="{{ value }}" min="{{ f.low }}" max="{{ f.high }}" class="short" required>{% if f.hint %} <span class="hint">{{ f.hint }}</span>{% endif %}</label>
-  {% else %}<label>{{ f.label }} <input name="{{ f.key }}" value="{{ value }}" maxlength="200"{% if f.key == 'name' %} required{% endif %}>{% if f.hint %} <span class="hint">{{ f.hint }}</span>{% endif %}</label>{% endif %}
+  {% else %}<label>{{ f.label }} <input name="{{ f.key }}" value="{{ value }}" maxlength="300"{% if f.key == 'name' %} required{% endif %}>{% if f.hint %} <span class="hint">{{ f.hint }}</span>{% endif %}</label>{% endif %}
   {% endfor %}
   <p><button>Save</button>{% if fields|selectattr('key', 'in', saved)|list %} <button class="plain" name="action" value="reset" formnovalidate>Go back to config.toml's</button>{% endif %}</p>
 </form>{% endfor %}

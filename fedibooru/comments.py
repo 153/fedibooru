@@ -28,6 +28,8 @@ def check(db: Session, user: User, post: Post) -> None:
         raise ServiceError("This post isn't open to comments.", 403)
     if post.booru.comment_policy == "nobody":
         raise ServiceError("Comments are turned off in this booru.", 403)
+    if post.booru.comments_paused and not boorus.moderates(db, user, post.booru):
+        raise ServiceError("Comments are paused in this booru for now." + (f" {post.booru.notice}" if post.booru.notice else ""), 503)
 
 
 def write(db: Session, user: User, post: Post, text: str, reply_to: str | None = None) -> Comment:
@@ -37,9 +39,13 @@ def write(db: Session, user: User, post: Post, text: str, reply_to: str | None =
     if not text:
         raise ServiceError("Write something first.")
     check(db, user, post)
-    if wait := ratelimit.comments.wait((user.id,)):
+    boorus.check_links(db, user, post.booru, text)
+    new = boorus.is_new(user) and not boorus.moderates(db, user, post.booru)
+    if wait := ratelimit.comments.wait((user.id,)) or (new and ratelimit.new_comments.wait((user.id,))):
         raise ServiceError(f"That's many comments in a short time. Try again in {ratelimit.minutes(wait)}.", 429, wait)
     ratelimit.comments.count((user.id,))
+    if new:
+        ratelimit.new_comments.count((user.id,))
     if reply_to and not db.scalar(select(Comment.id).where(Comment.ap_id == reply_to, Comment.post_id == post.id)):
         reply_to = None
     comment = Comment(ap_id=urls.new_comment(), post_id=post.id, author_id=user.id, text=text, reply_to=reply_to, status="sending")

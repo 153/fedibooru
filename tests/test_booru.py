@@ -949,14 +949,104 @@ def test_admin_settings_and_page_sizes(admin, ann, bob):
         bob.upload(b, "dog")
         bob.upload(b, "dog", status=429)
         admin.post("/admin/settings/joining", page="/admin", booru_creation="admins", boorus_per_day="3")
+        admin.post("/admin/settings/emergency", page="/admin", hold_new_days="0", notice="")
         assert not settings.open_signups and settings.booru_creation == "admins"
         r = bob.post("/new-booru", name="nope", title="Nope", upload_policy="anyone", max_rating="safe")
         assert r.status_code == 403
         admin.post("/admin/settings/site", page="/admin", name="Giko Booru Net", contact="")
         assert "Giko Booru Net" in bob.get("/")
     finally:
-        for section in ("site", "joining", "pages", "limits"):
+        for section in ("emergency", "site", "joining", "pages", "limits"):
             admin.post(f"/admin/settings/{section}", page="/admin", action="reset")
     assert settings.posts_per_page == 42 and settings.open_signups and settings.name == "Fedibooru"
     from fedibooru import ratelimit
     assert ratelimit.uploads.limit == settings.limit_uploads
+
+
+EMERGENCY_OFF = dict(open_signups="true", hold_new_days="0", notice="")
+
+
+def test_site_emergency_switches(admin, ann, bob, guest):
+    from fedibooru.config import settings
+    b = ann.booru()
+    ann.upload(b, "cat")
+    try:
+        admin.post("/admin/settings/emergency", page="/admin", **{**EMERGENCY_OFF, "read_only": "true", "notice": "Cleaning up spam."})
+        page = guest.get("/")
+        assert "This server is read-only for now." in page and "Cleaning up spam." in page
+        r = bob.post(f"/b/{b}/upload", tags="dog", rating="safe", files={"picture": ("x.png", picture(), "image/png")})
+        assert r.status_code == 503 and "read-only" in r.text
+        assert bob.post(f"/b/{b}/1/comment", text="hi").status_code == 503
+        assert bob.post(f"/b/{b}/1/vote", value="1").status_code == 503
+        assert bob.post("/new-booru", name="later", title="Later", upload_policy="anyone", max_rating="safe").status_code == 503
+        ann.upload(b, "cat")                                          # its moderator still can
+        assert guest.c.post(f"/b/{b}/1/report", data={"csrf": csrf_of(guest.c.get("/help").text), "kind": "other",
+                                                         "text": "x"}).status_code == 303           # reports still work
+
+        admin.post("/admin/settings/emergency", page="/admin", **{**EMERGENCY_OFF, "hold_new_days": "7"})
+        assert "read-only" not in guest.get("/")
+        bob.upload(b, "dog")                                          # in a booru anyone can post to, but bob is new
+        assert found(b, "dog") == [] and "1" in ann.get(f"/b/{b}/review")
+        bob.post(f"/b/{b}/1/comment", text="Nice")
+        assert "Nice" not in guest.get(f"/b/{b}/1")
+
+        admin.post("/admin/settings/emergency", page="/admin", **{**EMERGENCY_OFF, "open_signups": "", "federation_paused": "true"})
+        assert not settings.open_signups and "Sign up" not in guest.get("/")
+        r = guest.c.post("/inbox", content=b"{}", headers={"Content-Type": "application/activity+json"})
+        assert r.status_code == 503 and r.headers["retry-after"] == "3600"
+        assert "pause federation from off to on" in admin.get("/log")
+    finally:
+        admin.post("/admin/settings/emergency", page="/admin", action="reset")
+    assert not settings.read_only and settings.open_signups and not settings.federation_paused and settings.hold_new_days == 0
+
+
+def test_booru_switches(ann, bob, guest):
+    b = ann.booru()
+    ann.upload(b, "cat")
+    bob.post(f"/b/{b}/switches", page=f"/b/{b}/settings", uploads_paused="true")
+    assert found(b, "") == [1]                                        # bob isn't a moderator: nothing changed
+    ann.post(f"/b/{b}/switches", page=f"/b/{b}/settings", uploads_paused="true", comments_paused="true", notice="Back soon.")
+    page = guest.get(f"/b/{b}")
+    assert "Uploads, tag changes and comments are paused for now." in page and "Back soon." in page
+    r = bob.post(f"/b/{b}/upload", tags="dog", rating="safe", files={"picture": ("x.png", picture(), "image/png")})
+    assert r.status_code == 503 and "paused" in r.text
+    assert bob.post(f"/b/{b}/1/edit", tags="cat hat", before="cat").status_code == 503
+    assert bob.post(f"/b/{b}/1/comment", text="hi").status_code == 503
+    ann.upload(b, "cat")                                              # moderators go on
+    ann.post(f"/b/{b}/switches", page=f"/b/{b}/settings", hold_all="true")
+    assert "paused" not in guest.get(f"/b/{b}")
+    ann.post(f"/b/{b}/role", page=f"/b/{b}/settings", who=bob.name, role="approved")
+    bob.upload(b, "dog")                                              # usually trusted, but held now
+    assert found(b, "dog") == []
+    ann.upload(b, "bird")
+    assert found(b, "bird") == [4]
+    assert "turned on: pause uploads and tag changes" in guest.get("/log")
+    ann.post(f"/b/{b}/switches", page=f"/b/{b}/settings")
+    bob.upload(b, "dog")
+    assert found(b, "dog") == [5]
+
+
+def test_new_accounts(admin, ann, bob):
+    b = ann.booru()
+    newcomers = dict(new_account_hours="24", new_limit_uploads="2", new_limit_comments="1")
+    try:
+        admin.post("/admin/settings/newcomers", page="/admin", **newcomers)
+        bob.upload(b, "cat")
+        bob.upload(b, "cat")
+        bob.upload(b, "cat", status=429)                              # the new-account limit
+        r = bob.post(f"/b/{b}/1/comment", text="See https://spam.example/buy")
+        assert r.status_code == 403 and "New accounts can't post links" in r.text.replace("&#39;", "'")
+        r = bob.post(f"/b/{b}/1/comment", text="cheap pills at pills.com")
+        assert r.status_code == 403
+        assert bob.post(f"/b/{b}/1/comment", text="A fine cat").status_code == 303
+        assert bob.post(f"/b/{b}/1/comment", text="Another").status_code == 429
+        assert bob.post("/settings/profile", page="/settings", display_name="Bob", bio="www.spam.example").status_code == 403
+        assert bob.post(f"/b/{b}/wiki/cat", page=f"/b/{b}/wiki/cat?edit=true", text="See https://x.example").status_code == 403
+        ann.post(f"/b/{b}/wiki/cat", page=f"/b/{b}/wiki/cat?edit=true", text="See https://x.example")   # a moderator here
+        assert bob.post(f"/b/{b}/wiki/cat", page=f"/b/{b}/wiki/cat?edit=true", text="A cat. See https://x.example").status_code == 303
+        ann.post(f"/b/{b}/1/comment", text="https://fine.example")       # moderators aren't held to it
+        assert "https://fine.example" in ann.get(f"/b/{b}/1")
+        admin.post("/admin/settings/newcomers", page="/admin", **newcomers, new_account_links="true")
+        assert bob.post("/settings/profile", page="/settings", display_name="Bob", bio="www.bob.example").status_code == 303
+    finally:
+        admin.post("/admin/settings/newcomers", page="/admin", action="reset")

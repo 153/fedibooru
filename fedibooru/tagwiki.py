@@ -39,6 +39,7 @@ def write(db: Session, user: User, booru: Booru, name: str, text: str, note: str
         raise ServiceError(f"A wiki page can be up to {MOST:,} characters.")
     text = clean_text(text, MOST)
     now = page(db, booru, name)
+    boorus.check_links(db, user, booru, text, before=now.text if now else "")
     if (now.text if now else "") == text:
         return False
     if not boorus.moderates(db, user, booru):

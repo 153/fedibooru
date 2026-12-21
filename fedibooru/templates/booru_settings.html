@@ -3,6 +3,16 @@
 {% block title %}Settings - {{ booru.title }}{% endblock %}
 {% block main %} class="narrow"{% endblock %}
 {% block content %}<h1>Settings of {{ booru.title }}</h1>
+<nav class="contents" aria-label="On this page"><a href="#emergency">Emergency</a><a href="#general">General</a><a href="#counter">Post counter</a><a href="#css">CSS</a><a href="#people">People</a></nav>
+<h2 id="emergency">Emergency</h2>
+<p>For a flood of spam. They don't stop moderators. Each change goes in the moderation log.</p>
+<form method="post" action="{{ booru.path }}/switches" class="stack">{{ token(csrf) }}
+  <label class="check"><input type="checkbox" name="uploads_paused" value="true"{% if booru.uploads_paused %} checked{% endif %}> Pause uploads and tag changes</label>
+  <label class="check"><input type="checkbox" name="comments_paused" value="true"{% if booru.comments_paused %} checked{% endif %}> Pause comments</label>
+  <label class="check"><input type="checkbox" name="hold_all" value="true"{% if booru.hold_all %} checked{% endif %}> Hold everything for review <span class="hint">Uploads and comments from everyone wait in the <a href="{{ booru.path }}/review">review queue</a>, even from people who are usually trusted.</span></label>
+  <label>Notice <input name="notice" maxlength="300" value="{{ booru.notice }}" placeholder="optional"> <span class="hint">Shown at the top of this booru's pages, to say what's going on.</span></label>
+  <button>Save</button></form>
+<h2 id="general">General</h2>
 <form method="post" enctype="multipart/form-data" class="stack">{{ token(csrf) }}
   <label>Title <input name="title" maxlength="100" value="{{ booru.title }}" required></label>
   <label>What it's for <textarea name="description" rows="2" maxlength="500">{{ booru.description }}</textarea></label>

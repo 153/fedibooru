@@ -106,7 +106,8 @@ input, textarea, select, button, .button { font: inherit; font-weight: 400; colo
 input:not([type=radio], [type=checkbox], [type=file], [type=hidden]), textarea, select { background: var(--sheet); border: 1px solid var(--faint); border-radius: 4px; padding: .4rem .55rem; max-width: 100%; }
 .stack label > input:not([type=checkbox], [type=radio], [type=file]), .stack label > textarea, .post label > textarea, .post label > input:not([type=radio]) { display: block; width: 100%; margin-top: .2rem; }
 .stack label > input[type=file], .stack label > select { display: block; margin-top: .2rem; }
-label.check { display: flex; gap: .5rem; align-items: baseline; font-weight: 400; }
+label.check { display: flex; flex-wrap: wrap; gap: 0 .5rem; align-items: baseline; font-weight: 400; }
+label.check > .hint { flex-basis: 100%; padding-left: 1.6rem; }
 button, .button { display: inline-block; background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); border-radius: 4px; padding: .4rem .9rem; cursor: pointer; text-decoration: none; }
 button:hover, .button:hover { filter: brightness(1.12); }
 button.danger { background: var(--sheet); color: var(--danger); border-color: var(--danger); }
@@ -225,3 +226,5 @@ table.bars .n, .ranks .n { color: var(--faint); font-variant-numeric: tabular-nu
 .flag-list img { max-width: 100px; max-height: 100px; }
 input.short, .stack label > input.short { width: 8rem; max-width: 100%; }
 .contents { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: 0 0 1rem; }
+.site-notice { margin: 0; padding: .55rem 1rem; text-align: center; background: var(--note); border-bottom: 1px solid var(--danger); }
+.booru-notice { border-bottom-color: var(--accent); }

@@ -111,6 +111,8 @@ def change_password(db: Session, user: User, old: str, new: str) -> None:
 
 
 def update_profile(db: Session, user: User, display_name: str, bio: str) -> None:
+    from .boorus import check_links
+    check_links(db, user, None, display_name, bio, before=f"{user.display_name or ''} {user.bio or ''}")
     user.display_name, user.bio = clean_line(display_name, 80) or None, clean_text(bio, 500)
     db.commit()
 
