@@ -323,6 +323,22 @@ def admin_ban_file(request: Request, picture: UploadFile | None = File(None), sh
     return back_to("/admin/banned-files")
 
 
+@router.get("/admin/notes")
+def admin_notes(request: Request, who: str = "", user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    from .. import notes
+    person = _person(db, who)
+    return render(request, "notes.html", user, booru=None, who=person, rows=notes.about(db, user, None, person))
+
+
+@router.post("/admin/notes", dependencies=FORM)
+def admin_note(request: Request, who: str = "", text: str = Form(""), drop: int = Form(0), user: User = Depends(require_admin),
+               db: Session = Depends(get_db)):
+    from .routes import note_or_drop
+    person = _person(db, who)
+    note_or_drop(db, user, None, person, text, drop)
+    return back_to(f"/admin/notes?who={quote(person.username + '@' + person.domain)}")
+
+
 @router.get("/admin/networks")
 def admin_networks(request: Request, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     from .. import addresses
@@ -349,7 +365,7 @@ def admin_people(request: Request, where: str = "here", network: str = "", user:
                  db: Session = Depends(get_db)):
     """The newest accounts, with how much each has posted here: a wave of spam stands out. `network`: only those
     whose kept addresses are in it."""
-    from .. import addresses
+    from .. import addresses, notes
     from ..models import Comment, Post
     addresses.forget_old(db)
     here = where != "elsewhere" or bool(network)
@@ -372,6 +388,7 @@ def admin_people(request: Request, where: str = "here", network: str = "", user:
     return render(request, "people.html", user, people=people, here=here, uploads=uploads, held=held, talk=talk, inviters=inviters,
                   network=addresses.network(network.split("/")[0]) if network else "", nets={p.id: addresses.networks_of(p) for p in people},
                   neighbours=addresses.neighbours(db, people) if here else {}, keeping=addresses.keeping(),
+                  note_counts=notes.counts(db, None, [p.id for p in people]),
                   blocked_nets={p.id: any(addresses.is_blocked(db, a) for a in (p.signup_address, p.last_address) if a) for p in people})
 
 

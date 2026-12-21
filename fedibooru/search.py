@@ -30,6 +30,7 @@ class Query:
     either: list[str] = field(default_factory=list)
     where: list = field(default_factory=list)
     order: str = "new"
+    show_hidden: bool = False                       # status:flagged or status:hidden, for moderators
 
 
 def ratings_up_to(highest: str) -> list[str]:
@@ -98,6 +99,8 @@ def _detail(word: str, value: str):
         return has if value == "any" else ~has
     if word == "status" and value == "flagged":
         return Post.id.in_(select(Flag.post_id).where(Flag.open))
+    if word == "status" and value == "hidden":
+        return Post.hidden
     if word in ("md5", "sha256") and re.fullmatch(r"[0-9a-f]{32}|[0-9a-f]{64}", value):
         return (Post.md5 if word == "md5" else Post.sha256) == value
     if word == "source" and value:
@@ -116,6 +119,7 @@ def parse(text: str) -> Query:
             continue
         if colon and (condition := _detail(prefix, value)) is not None:
             q.where.append(~condition if sign == "-" else condition)
+            q.show_hidden = q.show_hidden or (prefix == "status" and value in ("flagged", "hidden") and not sign)
             continue
         if colon and value and prefix in PREFIXES:          # artist:name finds the tag, whatever its type
             word = value
@@ -152,6 +156,9 @@ def build(db: Session, q: Query, booru: Booru | None, user: User | None, ratings
     """The ids of the posts found, in order. None if a tag that's needed doesn't exist."""
     query = select(Post.id).where(Post.status == "live", Post.rating.in_(ratings or seen_by(user)))
     order = ORDERS[q.order]
+    from .boorus import moderates
+    if not (q.show_hidden and booru is not None and moderates(db, user, booru)):
+        query = query.where(Post.hidden.is_(False))         # hidden by flags: only its moderators look for them
     if booru is not None:
         query = query.where(Post.booru_id == booru.id)
     else:

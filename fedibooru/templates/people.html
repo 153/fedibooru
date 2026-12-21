@@ -25,6 +25,7 @@
     <td>{{ when(p.created_at) }}</td>{% if here %}<td>{% if p.invite_id and inviters.get(p.invite_id) %}{{ person(inviters[p.invite_id]) }}{% endif %}</td>
     {% if keeping %}<td>{% for n in nets[p.id]|sort %}<a href="/admin/people?network={{ n|urlencode }}" title="{{ n }}">{{ n.split('/')[0].rsplit('.', 1)[0] if '.' in n else n.split('::')[0] }}…</a>{{ ' ' }}{% endfor %}
       {% if neighbours.get(p.id) %}<span class="mark" title="Other accounts from the same network">+{{ neighbours[p.id]|length }}</span>{% endif %}{% if blocked_nets[p.id] %} <span class="mark">blocked</span>{% endif %}</td>{% endif %}{% endif %}<td>{{ uploads.get(p.id, 0) }}</td><td>{{ held.get(p.id, 0) or '' }}</td><td>{{ talk.get(p.id, 0) }}</td>
-    <td>{% if not (p.local and p.is_admin) %}<a href="/admin/cleanup?who={{ (p.username ~ '@' ~ p.domain)|urlencode }}">Clean up</a>{% endif %}</td></tr>
+    <td>{% if not (p.local and p.is_admin) %}<a href="/admin/cleanup?who={{ (p.username ~ '@' ~ p.domain)|urlencode }}">Clean up</a>{% endif %}
+      <a href="/admin/notes?who={{ (p.username ~ '@' ~ p.domain)|urlencode }}">Notes{% if note_counts.get(p.id) %} ({{ note_counts[p.id] }}){% endif %}</a></td></tr>
   {% else %}<tr><td colspan="9" class="empty">Nobody yet.</td></tr>{% endfor %}</tbody></table>
 {% endblock %}

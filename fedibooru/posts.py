@@ -119,6 +119,8 @@ def add(db: Session, user: User, booru: Booru, picture: files.Picture, names: di
     boorus.may_upload(db, user, booru)
     _check_rating(booru, rating)
     tags.check(names)
+    filters.refuse(db, user, booru, " ".join(names), source, description)
+    check_quality(db, user, booru, picture.width, picture.height, names, source)
     _check_file(db, booru, user, picture)
     files.save(picture)
     number = db.scalar(update(Booru).where(Booru.id == booru.id).values(last_number=Booru.last_number + 1)
@@ -132,13 +134,28 @@ def add(db: Session, user: User, booru: Booru, picture: files.Picture, names: di
     post.booru, post.uploader = booru, user
     db.add(post)
     db.flush()
-    filters.refuse(db, user, booru, " ".join(names), source, description)
     added = tags.put(db, post, names, retype=boorus.moderates(db, user, booru))
     db.add(TagChange(post_id=post.id, user_id=user.id, added=" ".join(added), note=f"uploaded, rated {rating}"))
     if boorus.known(db, user, booru) and not filters.holds(db, user, booru, " ".join(names), source, description):
         _go_live(db, post)
     db.flush()
     return post
+
+
+def check_quality(db: Session, user: User, booru: Booru, width: int | None, height: int | None, names, source: str) -> None:
+    """The booru's rules for uploads. Not for its moderators."""
+    if boorus.moderates(db, user, booru):
+        return
+    if width and booru.min_width and width < booru.min_width:
+        raise ServiceError(f"This booru takes pictures at least {booru.min_width:,} pixels wide. This one is {width:,}.", 422)
+    if height and booru.min_height and height < booru.min_height:
+        raise ServiceError(f"This booru takes pictures at least {booru.min_height:,} pixels tall. This one is {height:,}.", 422)
+    real = [n for n in names if n not in (tags.UNTAGGED, "tagme")]
+    if booru.min_tags and len(real) < booru.min_tags:
+        raise ServiceError(f"This booru needs at least {booru.min_tags} tag{'s' if booru.min_tags != 1 else ''} on each upload. "
+                           f"This one has {len(real)}.", 422)
+    if booru.need_source and not source:
+        raise ServiceError("This booru needs a source for each upload: where the picture is from.", 422)
 
 
 def _go_live(db: Session, post: Post) -> None:

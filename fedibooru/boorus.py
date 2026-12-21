@@ -137,6 +137,49 @@ def set_switches(db: Session, user: User, booru: Booru, notice: str, blocked_wor
     return changed
 
 
+def server_blocked(booru: Booru, user: User | None) -> bool:
+    """Whether the booru blocks the server they're on."""
+    if user is None or user.local or not booru.blocked_servers:
+        return False
+    host = user.domain.lower().split(":")[0]
+    return any(host == d or host.endswith("." + d) for d in booru.blocked_servers.split())
+
+
+def set_moderation(db: Session, user: User, booru: Booru, min_width: int = 0, min_height: int = 0, min_tags: int = 0,
+                   need_source: bool = False, flags_to_hide: int = 0, blocked_servers: str = "") -> list[str]:
+    """Quality rules for uploads, hiding flagged posts, and servers the booru blocks. Returns what changed."""
+    must_moderate(db, user, booru)
+    for label, value, most in (("Narrowest", min_width, 20_000), ("Shortest", min_height, 20_000), ("Fewest tags", min_tags, 100),
+                               ("Flags", flags_to_hide, 1000)):
+        if not 0 <= value <= most:
+            raise ServiceError(f"{label}: give a number from 0 to {most:,}.")
+    servers = []
+    for word in re.split(r"[\s,]+", blocked_servers.lower()):
+        word = word.strip().removeprefix("https://").removeprefix("http://").strip("/").lstrip("@")
+        word = word.rsplit("@", 1)[-1]
+        if not word:
+            continue
+        if not re.fullmatch(r"[a-z0-9.-]+\.[a-z0-9-]+(:\d+)?", word) or word.split(":")[0] == settings.domain:
+            raise ServiceError(f"“{word}” isn't another server's name, like example.com.")
+        servers.append(word.split(":")[0])
+    servers = list(dict.fromkeys(servers))[:500]
+    new = dict(min_width=min_width, min_height=min_height, min_tags=min_tags, need_source=bool(need_source),
+               flags_to_hide=flags_to_hide, blocked_servers="\n".join(servers))
+    words = {"min_width": "narrowest upload", "min_height": "shortest upload", "min_tags": "fewest tags",
+             "need_source": "a source needed", "flags_to_hide": "flags that hide a post"}
+    changed = [f"{words[k]}: {getattr(booru, k)} → {v}" for k, v in new.items() if k in words and getattr(booru, k) != v]
+    old_servers = set(booru.blocked_servers.split())
+    if set(servers) != old_servers:
+        added, gone = sorted(set(servers) - old_servers), sorted(old_servers - set(servers))
+        changed += [f"blocked {s}" for s in added] + [f"unblocked {s}" for s in gone]
+    for k, v in new.items():
+        setattr(booru, k, v)
+    if changed:
+        log(db, booru, user, "; ".join(changed))
+    db.commit()
+    return changed
+
+
 def delete_booru(db: Session, user: User, booru: Booru) -> None:
     """The posts go too, and their files."""
     from . import posts
@@ -237,6 +280,8 @@ def may_take_part(db: Session, user: User, booru: Booru) -> None:
         raise ServiceError("This booru has been deleted.", 410)
     if user.suspended or user.deleted:
         raise ServiceError("This account is suspended.", 403)
+    if server_blocked(booru, user):
+        raise ServiceError("This booru doesn't take part with people from your server.", 403)
     if role(db, booru, user) == "banned":
         until = db.scalar(select(Role.until).where(Role.booru_id == booru.id, Role.user_id == user.id))
         raise ServiceError("This account is banned from this booru" + (f" until {until:%Y-%m-%d %H:%M} UTC." if until else "."), 403)

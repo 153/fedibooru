@@ -1321,3 +1321,82 @@ def test_addresses(admin, guest):
             assert db.scalar(select(User).where(User.username == five)).signup_address is None
     finally:
         admin.post("/admin/settings/addresses", page="/admin", action="reset")
+
+
+def test_quality_rules(ann, bob):
+    b = ann.booru()
+    ann.post(f"/b/{b}/moderation", page=f"/b/{b}/settings", min_width="100", min_height="0", min_tags="2", need_source="true",
+             flags_to_hide="0", blocked_servers="")
+    assert "at least 100 × 1 pixels, at least 2 tags, a source for each" in " ".join(bob.get(f"/b/{b}/upload").split())
+    assert "at least 100 pixels wide" in bob.upload(b, "cat dog", source="https://example.com/x", status=422)
+    big = picture(size=(120, 50))
+    assert "at least 2 tags" in bob.upload(b, "cat tagme", data=big, source="https://example.com/x", status=422)
+    assert "needs a source" in bob.upload(b, "cat dog", data=big, status=422)
+    bob.upload(b, "cat dog", data=big, source="https://example.com/x")
+    ann.upload(b, "cat")                                                  # moderators aren't held to them
+    assert found(b, "") == [2, 1] and "narrowest upload: 0 → 100" in ann.get("/log")
+
+
+def test_flags_hide_posts(admin, ann, bob, guest):
+    b = ann.booru()
+    ann.upload(b, "cat")
+    ann.post(f"/b/{b}/moderation", page=f"/b/{b}/settings", min_width="0", min_height="0", min_tags="0", flags_to_hide="2",
+             blocked_servers="")
+    carl = Person()
+    bob.post(f"/b/{b}/1/flag", page=f"/b/{b}/1/flag", reason="This is spam")
+    assert found(b, "") == [1]
+    try:
+        settings.new_account_hours = 24                                  # carl is new: his flag doesn't count
+        carl.post(f"/b/{b}/1/flag", page=f"/b/{b}/1/flag", reason="Spam as well")
+        assert found(b, "") == [1]
+    finally:
+        settings.new_account_hours = 0
+    Person().post(f"/b/{b}/1/flag", page=f"/b/{b}/1/flag", reason="Spam again")
+    assert found(b, "") == [] and "hidden while this booru" in guest.get(f"/b/{b}/1", status=403)
+    assert "Hidden from everyone but moderators" in ann.get(f"/b/{b}/1") and f'href="/b/{b}/1"><img' not in guest.get(f"/b/{b}/flags")
+    assert "/b/" + b + "/1" in ann.get(f"/b/{b}/posts?q=status:hidden") and found(b, "status:hidden") == []
+    assert "hid post 1 after 2 flags" in guest.get("/log")
+    ann.post(f"/b/{b}/1/flags", page=f"/b/{b}/1", action="keep")
+    assert found(b, "") == [1] and guest.get(f"/b/{b}/1")
+
+
+def test_moderator_notes(admin, ann, bob):
+    b = ann.booru()
+    bob.upload(b, "cat")
+    assert bob.get(f"/b/{b}/notes?who={bob.name}", status=403)
+    ann.post(f"/b/{b}/notes?who={bob.name}", page=f"/b/{b}/notes?who={bob.name}", text="Warned about reposting")
+    page = ann.get(f"/b/{b}/notes?who={bob.name}")
+    assert "Warned about reposting" in page and ann.name in page
+    assert "Notes about them" in ann.get(f"/b/{b}/cleanup?who={bob.name}")
+    ann.post(f"/b/{b}/role", page=f"/b/{b}/settings", who=bob.name, role="approved")
+    assert "Notes (1)" in ann.get(f"/b/{b}/settings")
+    other = ann.booru()
+    assert "Warned" not in ann.get(f"/b/{other}/notes?who={bob.name}")             # each booru has its own
+    assert "Warned" not in admin.get(f"/admin/notes?who={bob.name}")               # and the admins theirs
+    admin.post(f"/admin/notes?who={bob.name}", page=f"/admin/notes?who={bob.name}", text="Same person as spam_a")
+    assert "Notes (1)" in admin.get("/admin/people") and "Same person" not in bob.get(f"/u/{bob.name}")
+    assert ann.get(f"/admin/notes?who={bob.name}", status=403)
+    note = re.search(r'name="drop" value="(\d+)"', page).group(1)
+    ann.post(f"/b/{b}/notes?who={bob.name}", page=f"/b/{b}/notes?who={bob.name}", drop=note)
+    assert "No notes yet" in ann.get(f"/b/{b}/notes?who={bob.name}")
+
+
+def test_booru_blocks_servers(ann, guest):
+    from fedibooru import boorus
+    b = ann.booru()
+    r = ann.post(f"/b/{b}/moderation", page=f"/b/{b}/settings", min_width="0", min_height="0", min_tags="0", flags_to_hide="0",
+                 blocked_servers="https://spam.example/\n@someone@other.example\nnot a server")
+    assert r.status_code == 400 and "isn&#39;t another server" in r.text
+    ann.post(f"/b/{b}/moderation", page=f"/b/{b}/settings", min_width="0", min_height="0", min_tags="0", flags_to_hide="0",
+             blocked_servers="https://spam.example/\n@someone@other.example")
+    assert "blocked spam.example" in guest.get("/log")
+    with SessionLocal() as db:
+        booru = db.scalar(select(Booru).where(Booru.name == b))
+        assert booru.blocked_servers == "spam.example\nother.example"
+        far = User(username="far2", domain="sub.spam.example", local=False, ap_id="https://sub.spam.example/u/far2")
+        near = User(username="near", domain="fine.example", local=False, ap_id="https://fine.example/u/near")
+        db.add_all([far, near])
+        db.commit()
+        with pytest.raises(ServiceError, match="people from your server"):
+            boorus.may_take_part(db, far, booru)
+        boorus.may_take_part(db, near, booru)

@@ -2,6 +2,10 @@
 {% block title %}Upload to {{ booru.title }}{% endblock %}
 {% block main %} class="narrow"{% endblock %}
 {% block content %}<h1>Add to {{ booru.title }}</h1>
+{% if booru.local and not moderates and (booru.min_width or booru.min_height or booru.min_tags or booru.need_source) %}<p class="meta">This booru takes
+  {% set rules = [] %}{% if booru.min_width or booru.min_height %}{% set _ = rules.append('pictures at least ' ~ (booru.min_width or 1) ~ ' × ' ~ (booru.min_height or 1) ~ ' pixels') %}{% endif %}
+  {% if booru.min_tags %}{% set _ = rules.append('at least ' ~ booru.min_tags ~ ' tag' ~ ('s' if booru.min_tags != 1 else '')) %}{% endif %}
+  {% if booru.need_source %}{% set _ = rules.append('a source for each') %}{% endif %}{{ rules|join(', ') }}.</p>{% endif %}
 {% if problem %}<p class="flash bad" role="alert">{{ problem }} Choose the picture again before you resend.</p>{% endif %}
 {% if results %}<ul class="results" role="status">{% for name, path, note in results %}
   <li>{% if path %}<a href="{{ path }}">{{ name }}</a> is added.{% if note %} {{ note }}{% endif %}{% else %}<span class="bad">{{ name }}: {{ note }}</span>{% endif %}</li>{% endfor %}

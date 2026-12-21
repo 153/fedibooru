@@ -1,7 +1,8 @@
 {% extends "base.html" %}{% from "macros.html" import token, person, when, grid %}
 {% block title %}Clean up after {{ who.handle }}{% endblock %}
 {% block content %}<h1>Clean up after {{ person(who) }}</h1>
-<p class="meta">{{ 'Account made' if who.local else 'First seen here' }} {{ when(who.created_at) }}.{% if who.suspended %} <span class="mark">suspended</span>{% endif %}
+<p class="meta"><a href="{{ booru.path if booru else '/admin' }}/notes?who={{ (who.username ~ '@' ~ who.domain)|urlencode }}">Notes about them</a> ·
+  {{ 'Account made' if who.local else 'First seen here' }} {{ when(who.created_at) }}.{% if who.suspended %} <span class="mark">suspended</span>{% endif %}
   {% if booru %}In {{ booru.title }} only. An admin can clean up across the whole server.{% else %}In every booru on this server.{% endif %}</p>
 {% if neighbours %}<p class="flash">{{ many(neighbours|length, 'other account', 'other accounts') }} signed up or logged in from the same network:
   {% for n in neighbours[:10] %}{{ person(n) }}{{ ', ' if not loop.last }}{% endfor %}{% if neighbours|length > 10 %}…{% endif %}.

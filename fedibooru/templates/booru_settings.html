@@ -3,7 +3,7 @@
 {% block title %}Settings - {{ booru.title }}{% endblock %}
 {% block main %} class="narrow"{% endblock %}
 {% block content %}<h1>Settings of {{ booru.title }}</h1>
-<nav class="contents" aria-label="On this page"><a href="#emergency">Emergency</a><a href="#general">General</a><a href="#counter">Post counter</a><a href="#css">CSS</a><a href="#people">People</a><a href="{{ booru.path }}/banned-files">Banned pictures</a></nav>
+<nav class="contents" aria-label="On this page"><a href="#emergency">Emergency</a><a href="#general">General</a><a href="#moderation">Moderation</a><a href="#counter">Post counter</a><a href="#css">CSS</a><a href="#people">People</a><a href="{{ booru.path }}/banned-files">Banned pictures</a></nav>
 <h2 id="emergency">Emergency</h2>
 <p>For a flood of spam. They don't stop moderators. Each change goes in the moderation log.</p>
 <form method="post" action="{{ booru.path }}/switches" class="stack">{{ token(csrf) }}
@@ -36,6 +36,18 @@
   <button>Save</button>
 </form>
 <p class="meta">Its pictures take up {{ used|size }}{% if settings.booru_storage_mb %} of {{ (settings.booru_storage_mb * 1000000)|size }}{% endif %}.</p>
+<h2 id="moderation">Moderation</h2>
+<form method="post" action="{{ booru.path }}/moderation" class="stack">{{ token(csrf) }}
+  <p class="hint">Rules for uploads. Moderators aren't held to them. 0: no rule.</p>
+  <label>Narrowest picture, in pixels <input type="number" name="min_width" min="0" max="20000" class="short" value="{{ booru.min_width }}"></label>
+  <label>Shortest picture, in pixels <input type="number" name="min_height" min="0" max="20000" class="short" value="{{ booru.min_height }}"></label>
+  <label>Fewest tags <input type="number" name="min_tags" min="0" max="100" class="short" value="{{ booru.min_tags }}"> <span class="hint">Not counting tagme.</span></label>
+  <label class="check"><input type="checkbox" name="need_source" value="true"{% if booru.need_source %} checked{% endif %}> Each upload needs a source <span class="hint">A link to where the picture is from.</span></label>
+  <label>Hide a post once this many people flag it <input type="number" name="flags_to_hide" min="0" max="1000" class="short" value="{{ booru.flags_to_hide }}">
+    <span class="hint">It stays hidden from everyone but moderators until one of you keeps or removes it. Flags from new accounts don't count. 0: flags never hide a post.</span></label>
+  <label>Servers blocked from this booru <textarea name="blocked_servers" rows="3" spellcheck="false" autocapitalize="off" placeholder="example.com">{{ booru.blocked_servers }}</textarea>
+    <span class="hint">One a line. People there can't upload, tag, comment, vote or flag here; they can still look. Covers subdomains too. The server's admins can block a server from every booru.</span></label>
+  <button>Save</button></form>
 <h2 id="counter">Post counter</h2>
 <p>The front page shows how many posts there are{% if digits %}, with these pictures{% else %} in plain digits{% endif %}.</p>
 {% if digits %}<p class="counter">{% for name in digits %}<img src="/counter/{{ name }}" alt="{{ loop.index0 }}">{% endfor %}</p>{% endif %}
@@ -53,6 +65,7 @@
   <button>Save</button></form>
 <h2 id="people">People</h2>
 <ul class="rows">{% for r in people %}<li>{{ person(r.user) }} <span class="mark">{{ ROLES[r.role] }}</span>{% if r.until %} <span class="meta">until {{ r.until|full_time }}</span>{% endif %}
+  <a href="{{ booru.path }}/notes?who={{ (r.user.username ~ '@' ~ r.user.domain)|urlencode }}">Notes{% if note_counts.get(r.user.id) %} ({{ note_counts[r.user.id] }}){% endif %}</a>
   <form class="inline" method="post" action="{{ booru.path }}/role">{{ token(csrf) }}<input type="hidden" name="who" value="{{ r.user.username }}@{{ r.user.domain }}"><button class="small plain" name="role" value="">Take away</button></form></li>{% endfor %}</ul>
 <form method="post" action="{{ booru.path }}/role" class="stack">{{ token(csrf) }}
   <label>Name <input name="who" placeholder="name, or name@server" autocapitalize="off" required></label>

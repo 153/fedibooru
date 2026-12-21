@@ -104,6 +104,12 @@ class Booru(Base):
     hold_all: Mapped[bool] = mapped_column(default=False, server_default="0")           # everything waits for a moderator
     notice: Mapped[str] = mapped_column(Text, default="", server_default="")            # shown on its pages
     blocked_words: Mapped[str] = mapped_column(Text, default="", server_default="")     # one a line: see filters.py
+    blocked_servers: Mapped[str] = mapped_column(Text, default="", server_default="")   # one a line: can't take part
+    min_width: Mapped[int] = mapped_column(default=0, server_default="0")               # for uploads: 0, no rule
+    min_height: Mapped[int] = mapped_column(default=0, server_default="0")
+    min_tags: Mapped[int] = mapped_column(default=0, server_default="0")
+    need_source: Mapped[bool] = mapped_column(default=False, server_default="0")
+    flags_to_hide: Mapped[int] = mapped_column(default=0, server_default="0")           # 0: flags never hide a post
 
     @property
     def page_size(self) -> int:
@@ -200,6 +206,7 @@ class Post(Base):
     source: Mapped[str] = mapped_column(Text, default="")
     description: Mapped[str] = mapped_column(Text, default="")
     tags_locked: Mapped[bool] = mapped_column(default=False)
+    hidden: Mapped[bool] = mapped_column(default=False, server_default="0")   # by flags, until a moderator looks
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("posts.id"), index=True)   # another post in the booru
     score: Mapped[int] = mapped_column(default=0)                  # up votes less down votes
     up_votes: Mapped[int] = mapped_column(default=0, server_default="0")
@@ -452,6 +459,18 @@ class Invite(Base):
     @property
     def path(self) -> str:
         return f"/register?invite={self.code}"
+
+
+class ModNote(Base):
+    """What moderators want each other to know about someone. In a booru, for its moderators; without one, for admins."""
+    __tablename__ = "mod_notes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booru_id: Mapped[int | None] = mapped_column(ForeignKey("boorus.id"), index=True)
+    about_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    author_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    author: Mapped[User | None] = relationship(foreign_keys=[author_id])
 
 
 class BlockedNetwork(Base):

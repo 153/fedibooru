@@ -5,7 +5,8 @@
 {% if flagged %}<p class="flash"><a href="{{ booru.path }}/flags">{{ many(flagged, 'flagged post', 'flagged posts') }}</a> {{ 'waits' if flagged == 1 else 'wait' }} for a moderator too.</p>{% endif %}
 {% if senders|length > 1 or (senders and senders[0][1] > 2) %}<h2>From whom</h2>
 <ul class="rows">{% for who, n in senders %}<li>{{ person(who) }}: {{ n }} waiting <span class="meta">({{ 'joined' if who.local else 'first seen here' }} {{ when(who.created_at) }})</span>
-  {% if not (who.local and who.is_admin) %}<a href="{{ booru.path }}/cleanup?who={{ (who.username ~ '@' ~ who.domain)|urlencode }}">Clean up after them</a>{% endif %}</li>{% endfor %}</ul>{% endif %}
+  {% if not (who.local and who.is_admin) %}<a href="{{ booru.path }}/cleanup?who={{ (who.username ~ '@' ~ who.domain)|urlencode }}">Clean up after them</a>{% endif %}
+  <a href="{{ booru.path }}/notes?who={{ (who.username ~ '@' ~ who.domain)|urlencode }}">Notes{% if note_counts.get(who.id) %} ({{ note_counts[who.id] }}){% endif %}</a></li>{% endfor %}</ul>{% endif %}
 {% if posts or comments %}
 <form method="post" action="{{ booru.path }}/review" id="bulk" class="inline-form bulk-bar">{{ token(csrf) }}
   <label class="check" hidden><input type="checkbox" data-tick-all="bulk"> All</label>

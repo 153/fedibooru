@@ -21,7 +21,7 @@
   {% if post.status == 'held' %}<div class="flash">This post waits for a moderator. Nobody else can see it yet.
     {% if moderates %}<form class="inline" method="post" action="{{ post.path }}/approve">{{ token(csrf) }}<button>Approve</button></form>{% endif %}</div>{% endif %}
   {% for w in waiting %}<p class="flash">Your changes are on their way to {{ booru.domain }}.</p>{% endfor %}
-  {% if flags %}<div class="flagged" role="note"><strong>Flagged for removal.</strong>
+  {% if flags %}<div class="flagged" role="note"><strong>Flagged for removal.</strong>{% if post.hidden %} Hidden from everyone but moderators until one of you decides.{% endif %}
     <ul>{% for f in flags %}<li>{{ f.reason }} <span class="meta">({{ person(f.user) }}, {{ when(f.created_at) }})</span></li>{% endfor %}</ul>
     {% if moderates %}<form method="post" action="{{ post.path }}/flags" class="inline-form">{{ token(csrf) }}
       <input name="note" maxlength="500" placeholder="Why (optional)" aria-label="Why">

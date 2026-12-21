@@ -39,8 +39,22 @@ def add(db: Session, user: User, post: Post, reason: str) -> Flag:
     ratelimit.flags.count((user.id,))
     flag = Flag(post_id=post.id, user_id=user.id, reason=reason)
     db.add(flag)
+    db.flush()
+    _hide_if_enough(db, post)
     db.commit()
     return flag
+
+
+def _hide_if_enough(db: Session, post: Post) -> None:
+    """Hide a post once enough people have flagged it, if the booru says so, until a moderator decides. Flags from new
+    accounts don't count towards it, so a few fresh accounts can't hide what they like."""
+    need = post.booru.flags_to_hide
+    if not need or post.hidden:
+        return
+    counted = [f for f in open_on(db, post) if f.user is not None and not boorus.is_new(f.user)]
+    if len({f.user_id for f in counted}) >= need:
+        post.hidden = True
+        boorus.log(db, post.booru, None, f"hid post {post.number} after {need} flag{'s' if need != 1 else ''}, until a moderator looks")
 
 
 def resolve(db: Session, user: User, post: Post, keep: bool, note: str = "") -> int:
@@ -57,6 +71,7 @@ def resolve(db: Session, user: User, post: Post, keep: bool, note: str = "") -> 
         return len(flags)
     for flag in flags:
         flag.open, flag.outcome, flag.resolver_id, flag.resolved_at = False, "kept", user.id, utcnow()
+    post.hidden = False
     db.commit()
     return len(flags)
 

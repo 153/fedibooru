@@ -150,6 +150,9 @@ Hosting strangers' pictures is the riskiest part of this project, so these are i
   turn it off), so that accounts from one network stand out and a network can be stopped from signing up. Only admins
   see addresses; the public log never names them; the about and sign-up pages say they're kept and for how long; and
   deleting an account forgets them.
+- Each booru can set rules for uploads (smallest size, fewest tags, a source), hide a post once enough people flag it
+  until a moderator decides (flags from new accounts don't count), and block servers from taking part in it.
+  Moderators can keep private notes about people, each booru its own and the admins theirs.
 
 An admin of a public server should look up the duties in their own country, such as registering for takedown
 notices, age checks, and reporting illegal material. Matching against databases of known illegal pictures, such as

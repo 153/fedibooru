@@ -575,7 +575,10 @@ def moderated(request: Request, db: Session, user: User, handle: str) -> Booru:
 @router.get("/b/{handle}/settings")
 def booru_settings_page(request: Request, handle: str, user: User = Depends(require_user), db: Session = Depends(get_db)):
     booru = moderated(request, db, user, handle)
-    return render(request, "booru_settings.html", user, booru=booru, people=boorus.people(db, booru),
+    from .. import notes
+    people = boorus.people(db, booru)
+    return render(request, "booru_settings.html", user, booru=booru, people=people,
+                  note_counts=notes.counts(db, booru, [r.user_id for r in people]),
                   used=posts.used(db, Post.booru_id == booru.id), digits=boorus.digits(db, booru),
                   css=request.session.pop("css_draft", None) or booru.css)
 
@@ -631,6 +634,16 @@ def booru_settings(request: Request, handle: str, title: str = Form(""), descrip
     return go(f"{booru.path}/settings")
 
 
+@router.post("/b/{handle}/moderation", dependencies=FORM)
+def booru_moderation(request: Request, handle: str, min_width: int = Form(0), min_height: int = Form(0), min_tags: int = Form(0),
+                     need_source: bool = Form(False), flags_to_hide: int = Form(0), blocked_servers: str = Form(""),
+                     user: User = Depends(require_user), db: Session = Depends(get_db)):
+    booru = moderated(request, db, user, handle)
+    changed = boorus.set_moderation(db, user, booru, min_width, min_height, min_tags, need_source, flags_to_hide, blocked_servers)
+    flash(request, "Saved." if changed else "Nothing changed.")
+    return go(f"{booru.path}/settings#moderation")
+
+
 @router.post("/b/{handle}/switches", dependencies=FORM)
 def booru_switches(request: Request, handle: str, uploads_paused: bool = Form(False), comments_paused: bool = Form(False),
                    hold_all: bool = Form(False), notice: str = Form(""), blocked_words: str | None = Form(None),
@@ -669,6 +682,35 @@ def ban_or_lift(db: Session, user: User, booru: Booru | None, picture: UploadFil
     data = picture.file.read(settings.upload_max_bytes + 1) if picture and picture.filename else None
     bans.add(db, user, booru, data, sha256, reason)
     return "Banned. Posts that already have it stay until they're removed."
+
+
+@router.get("/b/{handle}/notes")
+def booru_notes(request: Request, handle: str, who: str = "", user: User = Depends(require_user), db: Session = Depends(get_db)):
+    from .. import notes
+    booru = moderated(request, db, user, handle)
+    person = _someone(db, who)
+    return render(request, "notes.html", user, booru=booru, who=person, rows=notes.about(db, user, booru, person))
+
+
+@router.post("/b/{handle}/notes", dependencies=FORM)
+def booru_note(request: Request, handle: str, who: str = "", text: str = Form(""), drop: int = Form(0),
+               user: User = Depends(require_user), db: Session = Depends(get_db)):
+    booru = moderated(request, db, user, handle)
+    person = _someone(db, who)
+    note_or_drop(db, user, booru, person, text, drop)
+    return go(f"{booru.path}/notes?who={quote(person.username + '@' + person.domain)}")
+
+
+def note_or_drop(db: Session, user: User, booru: Booru | None, person: User, text: str, drop: int) -> None:
+    from .. import notes
+    from ..models import ModNote
+    if drop:
+        note = db.get(ModNote, drop)
+        if note is None or note.about_id != person.id or note.booru_id != (booru.id if booru else None):
+            raise ServiceError("There's no such note.", 404)
+        notes.delete(db, user, note)
+    else:
+        notes.add(db, user, booru, person, text)
 
 
 @router.get("/b/{handle}/cleanup")
@@ -722,6 +764,7 @@ def delete_booru(request: Request, handle: str, confirm: str = Form(""), user: U
 @router.get("/b/{handle}/review")
 def review_page(request: Request, handle: str, user: User = Depends(require_user), db: Session = Depends(get_db)):
     booru = moderated(request, db, user, handle)
+    from .. import notes
     held, talk = posts.waiting(db, booru), comments.waiting(db, booru)
     counts: dict[int, list] = {}
     for who in [p.uploader for p in held] + [c.author for c in talk]:
@@ -729,7 +772,8 @@ def review_page(request: Request, handle: str, user: User = Depends(require_user
             counts.setdefault(who.id, [who, 0])[1] += 1
     return render(request, "review.html", user, booru=booru, posts=held, tags_of={p.id: tags.of(db, p) for p in held},
                   comments=talk, flagged=len(flags.waiting(db, [booru.id])),
-                  senders=sorted((tuple(v) for v in counts.values()), key=lambda v: -v[1]))
+                  senders=sorted((tuple(v) for v in counts.values()), key=lambda v: -v[1]),
+                  note_counts=notes.counts(db, booru, counts))
 
 
 @router.post("/b/{handle}/review", dependencies=FORM)
@@ -773,6 +817,8 @@ def post_page(request: Request, handle: str, number: int, q: str = "", user: Use
         return tombstone(post.ap_id) if post.status == "removed" else ap(serialize.post_object(db, post))
     post = post_at(request, db, user, handle, number, fresh=True)
     booru, highest = post.booru, search.seen_by(user)
+    if post.hidden and not boorus.moderates(db, user, booru):
+        raise ServiceError("This post is hidden while this booru's moderators look at the flags on it.", 403)
     found = tags.of(db, post)
     if post.rating not in highest and not (user and (post.uploader_id == user.id or boorus.moderates(db, user, booru))):
         return render(request, "gate.html", user, status=403 if user else 401, booru=booru, post=post)

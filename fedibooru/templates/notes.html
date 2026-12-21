@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% from "macros.html" import token, person, when %}
+{% if booru %}{% set moderates = true %}{% endif %}
+{% block title %}Notes about {{ who.handle }}{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Notes about {{ person(who) }}</h1>
+<p class="meta">{% if booru %}For {{ booru.title }}'s moderators{% else %}For this server's admins{% endif %}. {{ who.handle }} never sees them, and they aren't sent to other servers.
+  {% if booru %}<a href="{{ booru.path }}/cleanup?who={{ (who.username ~ '@' ~ who.domain)|urlencode }}">Clean up after them</a>{% else %}<a href="/admin/cleanup?who={{ (who.username ~ '@' ~ who.domain)|urlencode }}">Clean up after them</a>{% endif %}</p>
+<form method="post" class="stack">{{ token(csrf) }}
+  <label>New note <textarea name="text" rows="3" maxlength="2000" required placeholder="For example: warned about reposting, 22 December"></textarea></label>
+  <button>Add it</button></form>
+{% for n in rows %}<div class="comment"><p class="meta">{% if n.author %}{{ person(n.author) }}{% else %}someone{% endif %}, {{ when(n.created_at) }}</p>
+  <div class="text">{{ n.text|text }}</div>
+  <form method="post" class="inline">{{ token(csrf) }}<button class="small plain" name="drop" value="{{ n.id }}">Delete</button></form></div>
+{% else %}<p class="empty">No notes yet.</p>{% endfor %}
+{% endblock %}
