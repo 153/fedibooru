@@ -2,8 +2,6 @@
 {% block title %}Tags - {{ booru.title }}{% endblock %}
 {% macro tag_list(rows) %}<ul class="tags columns">{% for t in rows %}<li class="tag-{{ t.type }}"><a href="{{ link_to(booru.catalog, q=t.name) }}">{{ t.name|words }}</a> <span class="n">{{ t.count }}</span>{% if booru.local %} <a class="sign" href="{{ booru.path }}/wiki/{{ t.name|urlencode }}" title="About {{ t.name|words }}" aria-label="About {{ t.name|words }}">?</a>{% endif %}</li>{% endfor %}</ul>{% endmacro %}
 {% set heading = {'artist': 'Artists', 'character': 'Characters', 'series': 'Series', 'general': 'General', 'meta': 'Meta'} %}
-{% set about = {'artist': 'Who made it.', 'character': 'Who is in it.', 'series': 'What it comes from: a game, a show, a book.',
-                'general': "What's in it.", 'meta': 'About the file itself, such as its size or that it needs tags.'} %}
 {% block content %}<h1>{{ kind|capitalize ~ ' tags' if kind else 'Tags' }}</h1>
 <div class="tip"><p>Tap a tag to see its posts. To search for several, type them with spaces between, as in <code>cat sitting</code>.
   Put <code>-</code> before one to leave it out: <code>cat -dog</code>. Put <code>~</code> before two or more to find any of them: <code>~cat ~dog</code>.
@@ -11,11 +9,10 @@
 <form method="get" class="inline-form"><label>Name <input name="q" value="{{ q }}" autocapitalize="off" spellcheck="false"></label>
 <label>Kind <select name="kind"><option value="">all</option>{% for t in TAG_TYPES %}<option value="{{ t }}"{% if t == kind %} selected{% endif %}>{{ heading[t] }}</option>{% endfor %}</select></label><button>Show</button>
 <a href="{{ booru.path }}/aliases">Aliases and implications</a></form>
-{% if kind %}<p class="meta">{{ about[kind] }} <a href="{{ link_to(booru.path ~ '/tags', q=q) }}">All kinds</a></p>
+{% if kind %}<p class="meta"><a href="{{ link_to(booru.path ~ '/tags', q=q) }}">All kinds</a></p>
 {% if rows %}{{ tag_list(rows) }}{{ pager(booru.path ~ '/tags', page, total, size, q, kind) }}{% else %}<p class="empty">No tags like that.</p>{% endif %}
 {% else %}{% for type, rows, n in groups %}<section class="tag-group">
   <h2 class="tag-{{ type }}">{{ heading[type] }} <span class="n">{{ n }}</span></h2>
-  <p class="meta">{{ about[type] }}</p>
   {{ tag_list(rows) }}
   {% if n > group_size %}<p><a href="{{ link_to(booru.path ~ '/tags', q=q, kind=type) }}">All {{ n }} {{ type }} tags</a></p>{% endif %}</section>
 {% else %}<p class="empty">No tags like that.</p>{% endfor %}{% endif %}{% endblock %}

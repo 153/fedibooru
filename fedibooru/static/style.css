@@ -340,5 +340,5 @@ main.home .home-boorus .boorus { grid-template-columns: 1fr; gap: .85rem; }
 @media (max-width: 760px) { main.home > .welcome { order: -2; } main.home > aside.home-boorus { order: -1; } }
 
 .tip { background: var(--well); border-radius: 4px; padding: .6rem .9rem; margin: 0 0 1rem; } .tip p { margin: 0; }
-.tag-group h2 { margin-bottom: .1rem; } .tag-group h2 .n { font-size: .85rem; font-weight: 400; } .tag-group > .meta { margin-bottom: .4rem; }
+.tag-group h2 { margin-bottom: .1rem; } .tag-group h2 .n { font-size: .85rem; font-weight: 400; }
 h2.tag-artist { color: var(--artist); } h2.tag-character { color: var(--character); } h2.tag-series { color: var(--series); } h2.tag-meta { color: var(--meta); }
