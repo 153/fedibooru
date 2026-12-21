@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% from "macros.html" import token, grid, person, when %}
+{% block title %}{{ pool.name }} - {{ booru.title }}{% endblock %}
+{% block content %}<h1>{{ pool.name }}</h1>
+<p class="meta">Pool {{ pool.id }} in <a href="{{ booru.path }}/pools">{{ booru.title }}</a>, {{ many(posts|length, 'post', 'posts') }}{% if hidden %} ({{ hidden }} more not shown at your rating){% endif %}. Made by {{ person(pool.user) }}, {{ when(pool.created_at) }}.
+  <a href="{{ link_to(booru.catalog, q='pool:' ~ pool.id) }}">Search in it</a></p>
+{% if pool.description %}<div class="text">{{ pool.description|text(booru.path) }}</div>{% endif %}
+{% if posts %}{{ grid(posts) }}{% else %}<p class="empty">No posts in it yet.</p>{% endif %}
+{% if may_edit %}<details class="panel"><summary>Change the pool</summary>
+<form method="post" class="stack">{{ token(csrf) }}
+  <label>Name <input name="name" maxlength="200" value="{{ pool.name }}" required></label>
+  <label>Description <textarea name="description" rows="2" maxlength="5000">{{ pool.description }}</textarea></label>
+  <label>Posts, in order <textarea name="order" rows="3" spellcheck="false">{{ order }}</textarea>
+    <span class="hint">Their numbers, separated by spaces. Move a number to move its post; take it out to take the post out.</span></label>
+  <button>Save</button></form>
+{% if moderates %}<form method="post">{{ token(csrf) }}<button class="danger" name="delete" value="true">Delete the pool</button> <span class="hint">Its posts stay.</span></form>{% endif %}
+</details>{% endif %}
+{% endblock %}

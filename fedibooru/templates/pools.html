@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% from "macros.html" import token, when %}
+{% block title %}Pools - {{ booru.title }}{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Pools</h1>
+<p>Sets of posts in order, such as a comic's pages.</p>
+{% if rows %}<ul class="rows">{% for p, n in rows %}<li><a href="{{ p.path }}">{{ p.name }}</a> <span class="n">{{ many(n, 'post', 'posts') }}</span> <span class="meta">changed {{ when(p.updated_at) }}</span></li>{% endfor %}</ul>
+{% else %}<p class="empty">No pools yet.</p>{% endif %}
+{% if user and booru.local %}<h2>New pool</h2>
+<form method="post" class="stack">{{ token(csrf) }}<label>Name <input name="name" maxlength="200" required></label>
+  <label>Description <textarea name="description" rows="2" maxlength="5000"></textarea></label><button>Make it</button></form>{% endif %}
+{% endblock %}

@@ -719,3 +719,119 @@ def test_booru_address_is_shown(ann, guest):
     ann.post(f"/b/{b}/settings", page=f"/b/{b}/settings", title="Giko Booru", description="Cats from the old boards",
              max_rating="safe", upload_policy="anyone", comment_policy="anyone", listed="true")
     assert "<p>Cats from the old boards</p>" in guest.get(f"/b/{b}/posts")
+
+
+def test_random_and_feeds(ann, guest):
+    b = ann.booru()
+    for t in ("cat", "cat", "dog"):
+        ann.upload(b, t)
+    ann.upload(b, "cat", rating="explicit")
+    for _ in range(5):
+        where = guest.c.get(f"/b/{b}/random?q=cat").headers["location"]
+        assert re.fullmatch(rf"/b/{b}/[12]\?q=cat", where)              # never the explicit one, for a visitor
+    assert guest.c.get(f"/b/{b}/random?q=nothing").status_code == 404 and guest.c.get("/random").status_code == 303
+    listing = guest.get(f"/b/{b}/posts?q=cat")
+    assert f'href="/b/{b}/random?q=cat">Random post' in listing and f'href="/b/{b}/feed.atom?q=cat"' in listing
+    feed = guest.c.get(f"/b/{b}/feed.atom?q=cat")
+    assert feed.headers["content-type"].startswith("application/atom+xml")
+    assert feed.text.count("<entry>") == 2 and '<category term="cat" />' in feed.text and "&lt;img src=" in feed.text
+    assert guest.c.get("/feed.atom").text.startswith('<?xml version="1.0" encoding="utf-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom">')
+
+
+def test_statistics(ann, bob, guest):
+    b = ann.booru()
+    ann.upload(b, "cat artist:mei")
+    ann.upload(b, "cat")
+    bob.upload(b, "dog")
+    page = guest.get(f"/b/{b}/stats")
+    assert "3 safe" in page and "Top uploaders" in page and "Top artist tags" in page and "<meter" in page
+    assert page.index(ann.name) < page.index(bob.name)                      # most uploads first
+    assert "Boorus" in guest.get("/stats") and f'href="/b/{b}/stats"' in guest.get(f"/b/{b}/about")
+
+
+def test_tag_wiki_and_related_tags(ann, bob, guest):
+    b = ann.booru()
+    for t in ("cat ears tail", "cat ears", "cat hat", "dog"):
+        ann.upload(b, t)
+    page = guest.get(f"/b/{b}/wiki/cat")
+    assert "Nobody has written about this tag yet" in page and "Related tags" in page and "ears" in page
+    assert f'href="/b/{b}/posts?q=cat">3 posts</a>' in page
+    assert page.index(">ears<") < page.index(">hat<")                      # the most used together first
+    assert guest.c.post(f"/b/{b}/wiki/cat", data={"text": "x"}).status_code in (303, 403)
+    bob.post(f"/b/{b}/wiki/cat", page=f"/b/{b}/wiki/cat?edit=true", text="A small furry animal. See also [[dog]].", note="first")
+    page = guest.get(f"/b/{b}/wiki/cat")
+    assert "A small furry animal" in page and f'href="/b/{b}/wiki/dog"' in page
+    assert "A small furry animal" in guest.get(f"/b/{b}/posts?q=cat")      # shown above the search
+    bob.post(f"/b/{b}/wiki/cat", page=f"/b/{b}/wiki/cat?edit=true", text="A cat.")
+    history = guest.get(f"/b/{b}/wiki/cat/history")
+    assert history.count('href="?version=') == 2 and "first" in history
+    ann.post(f"/b/{b}/aliases", page=f"/b/{b}/aliases", action="alias", first="kitty", second="cat")
+    assert guest.c.get(f"/b/{b}/wiki/kitty").headers["location"] == f"/b/{b}/wiki/cat"
+    assert [t["name"] for t in guest.c.get(f"/api/related?booru={b}&tags=cat").json()][:1] == ["ears"]
+    assert guest.c.get(f"/api/related?booru={b}&tags=nothing").json() == []
+
+
+def test_pools_and_parents(ann, bob, guest):
+    b = ann.booru()
+    for t in ("page", "page", "page", "variation"):
+        ann.upload(b, t)
+    bob.post(f"/b/{b}/2/pool", page=f"/b/{b}/2", new="Comic")
+    pool_id = int(re.search(rf"/b/{b}/pools/(\d+)", bob.get(f"/b/{b}/pools")).group(1))
+    bob.post(f"/b/{b}/1/pool", page=f"/b/{b}/1", pool=str(pool_id))
+    page = guest.get(f"/b/{b}/pools/{pool_id}")
+    assert page.index(f'href="/b/{b}/2"') < page.index(f'href="/b/{b}/1"')                # in the order added
+    bob.post(f"/b/{b}/pools/{pool_id}", page=f"/b/{b}/pools/{pool_id}", name="Comic", description="", order="1 2 3")
+    one = guest.get(f"/b/{b}/2")
+    assert f'<a href="/b/{b}/1">‹ Previous</a>' in one and f'<a href="/b/{b}/3">Next ›</a>' in one
+    assert found(b, f"pool:{pool_id}") == [3, 2, 1] and found(b, "pool:none") == [4]
+    bob.post(f"/b/{b}/3/pool", page=f"/b/{b}/3", pool=str(pool_id), action="remove")
+    assert found(b, f"pool:{pool_id}") == [2, 1]
+    assert bob.post(f"/b/{b}/pools/{pool_id}", page=f"/b/{b}/pools/{pool_id}", delete="true").status_code == 403
+    # parents and children
+    bob.post(f"/b/{b}/4/parent", page=f"/b/{b}/4", parent="1")
+    assert "This post has a parent" in guest.get(f"/b/{b}/4") and "Child posts" in guest.get(f"/b/{b}/1")
+    assert found(b, "parent:1") == [4, 1] and found(b, "child:any") == [1] and found(b, "parent:any") == [4]
+    r = bob.post(f"/b/{b}/1/parent", page=f"/b/{b}/1", parent="4")
+    assert r.status_code == 400 and "already one of this post" in r.text.replace("&#39;", "'")
+    assert bob.post(f"/b/{b}/4/parent", page=f"/b/{b}/4", parent="99").status_code == 404
+    bob.post(f"/b/{b}/4/parent", page=f"/b/{b}/4", parent="")
+    assert found(b, "parent:any") == [] and "no longer a child of post 1" in guest.get(f"/b/{b}/4/history")
+    ann.post(f"/b/{b}/pools/{pool_id}", page=f"/b/{b}/pools/{pool_id}", delete="true")
+    assert "No pools yet" in guest.get(f"/b/{b}/pools") and found(b, "page") == [3, 2, 1]
+
+
+def test_danbooru_api(ann, guest):
+    import base64
+    b = ann.booru()
+    ann.upload(b, "cat artist:mei series:giko")
+    ann.upload(b, "cat", rating="explicit")
+    third = ann.upload(b, "dog")
+    ann.post(f"{third}/parent", page=third, parent="1")
+    ann.post(f"/b/{b}/1/pool", page=f"/b/{b}/1", new="Set")
+    posts_ = guest.c.get(f"/b/{b}/posts.json?tags=cat").json()
+    assert len(posts_) == 1 and posts_[0]["id"] == 1 and posts_[0]["rating"] == "g"
+    p = posts_[0]
+    assert (p["tag_string_artist"], p["tag_string_copyright"], p["tag_string_general"]) == ("mei", "giko", "cat")
+    assert p["has_children"] and p["pool_string"].startswith("pool:") and len(p["md5"]) == 32
+    assert p["file_url"].startswith("http://testserver/file/") and p["preview_file_url"].startswith("http://testserver/")
+    assert guest.c.get(f"/b/{b}/posts/3.json").json()["parent_id"] == 1
+    assert guest.c.get(f"/b/{b}/posts/2.json").status_code == 404                  # explicit: not for visitors
+    assert guest.c.get(f"/b/{b}/posts.json?tags=md5:{p['md5']}").json()[0]["id"] == 1
+    assert guest.c.get(f"/b/{b}/counts/posts.json?tags=rating:g").json() == {"counts": {"posts": 2}}
+    assert [x["id"] for x in guest.c.get(f"/b/{b}/posts.json?page=b3").json()] == [1]
+    tags_ = guest.c.get(f"/b/{b}/tags.json?search[name_matches]=*i*&search[order]=name").json()
+    assert [(t["name"], t["category"]) for t in tags_] == [("giko", 3), ("mei", 1)]
+    pool = guest.c.get(f"/b/{b}/pools.json").json()[0]
+    assert pool["name"] == "Set" and pool["post_ids"] == [1]
+    assert guest.c.get(f"/b/{b}/pools/{pool['id']}.json").json()["post_count"] == 1
+    # a key shows what its owner chose to see
+    ann.wants("explicit")
+    ann.post("/settings/api-key", page="/settings")
+    key = re.search(r"Your new API key is (\S+) ", ann.get("/settings")).group(1)
+    assert len(guest.c.get(f"/b/{b}/posts.json?login={ann.name}&api_key={key}").json()) == 3
+    basic = {"Authorization": "Basic " + base64.b64encode(f"{ann.name}:{key}".encode()).decode()}
+    assert len(guest.c.get(f"/b/{b}/posts.json?tags=rating:e", headers=basic).json()) == 1
+    assert guest.c.get(f"/b/{b}/posts.json?login={ann.name}&api_key=wrong").status_code == 401
+    ann.post("/settings/api-key", page="/settings", action="remove")
+    assert guest.c.get(f"/b/{b}/posts.json?login={ann.name}&api_key={key}").status_code == 401
+    assert guest.c.get("/posts.json").status_code == 200 and guest.c.get("/tags.json").status_code == 200

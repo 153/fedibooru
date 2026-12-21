@@ -8,11 +8,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from sqlalchemy import exists, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from .config import RATINGS, settings
 from .files import MEDIA_TYPES
-from .models import Booru, Favourite, Post, PostTag, Tag, TagAlias, User
+from .models import Booru, Favourite, PoolPost, Post, PostTag, Tag, TagAlias, User
 from .tags import PREFIXES, clean_name
 
 PAGE = 42
@@ -79,6 +79,25 @@ def _detail(word: str, value: str):
             else:
                 return None
         return or_(*found)
+    if word == "pool" and value:                         # pool:12, pool:any, pool:none
+        in_pool = select(PoolPost.post_id)
+        if value in ("any", "none"):
+            return Post.id.in_(in_pool) if value == "any" else Post.id.not_in(in_pool)
+        return Post.id.in_(in_pool.where(PoolPost.pool_id == int(value))) if value.isdigit() and len(value) < 12 else None
+    if word == "parent" and value:                       # parent:12 finds post 12 and its children; parent:any, parent:none
+        if value in ("any", "none"):
+            return Post.parent_id.is_not(None) if value == "any" else Post.parent_id.is_(None)
+        if not value.isdigit() or len(value) > 12:
+            return None
+        parent = aliased(Post)
+        that = select(parent.id).where(parent.booru_id == Post.booru_id, parent.number == int(value)).scalar_subquery()
+        return (Post.parent_id == that) | (Post.id == that)
+    if word == "child" and value in ("any", "none"):     # whether a post has children
+        child = aliased(Post)
+        has = exists().where(child.parent_id == Post.id, child.status == "live")
+        return has if value == "any" else ~has
+    if word in ("md5", "sha256") and re.fullmatch(r"[0-9a-f]{32}|[0-9a-f]{64}", value):
+        return (Post.md5 if word == "md5" else Post.sha256) == value
     if word == "source" and value:
         return Post.source == "" if value == "none" else Post.source.contains(value, autoescape=True)
     return None

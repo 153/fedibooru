@@ -33,6 +33,7 @@
     {% if booru %}
       <a href="{{ booru.catalog }}">Posts</a>
       <a href="{{ booru.path }}/comments">Comments</a>
+      <a href="{{ booru.path }}/pools">Pools</a>
       <a href="{{ booru.path }}/tags">Tags</a>
       <a href="{{ booru.path }}/about">About</a>
       {% if moderates %}<a href="{{ booru.path }}/review">Review</a><a href="{{ booru.path }}/settings">Settings</a>{% endif %}
@@ -68,6 +69,7 @@
   <a href="/about">About and rules</a>
   <a href="/help">Search help</a>
   <a href="/log">Moderation log</a>
+  <a href="/stats">Statistics</a>
   {% if settings.contact %}<span>Takedowns: {{ settings.contact }}</span>{% endif %}
   <form method="post" action="/theme" class="theme-pick">{{ token(csrf) }}<input type="hidden" name="back" value="{{ here }}">
     <label>Theme <select name="theme">{% for key, name, _ in themes %}<option value="{{ key }}"{% if key == theme %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>

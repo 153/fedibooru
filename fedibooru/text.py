@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import html
 import re
+from urllib.parse import quote
 import unicodedata
 from html.parser import HTMLParser
 
 DOMAIN_RE = re.compile(r"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$")
-_LINK = re.compile(r"https?://[^\s<>\"']+|>>(\d{1,12})\b")
+_LINK = re.compile(r"https?://[^\s<>\"']+|>>(\d{1,12})\b|\[\[([^\[\]\n]{1,100})\]\]")
 
 
 def _visible(ch: str) -> bool:
@@ -36,6 +37,11 @@ def clean_url(value: str) -> str:
 def to_html(value: str, booru_path: str = "") -> str:
     """Plain text as paragraphs. `booru_path`: where >>12 leads."""
     def link(m: re.Match) -> str:
+        if m[2] is not None:                             # [[a tag]]: its wiki page
+            name = re.sub(r"\s+", "_", m[2].strip().lower())
+            if not booru_path or not name:
+                return html.escape(m[0])
+            return f'<a href="{html.escape(booru_path)}/wiki/{quote(name)}">{html.escape(m[2].strip())}</a>'
         if m[1]:
             return f'<a href="{html.escape(booru_path)}/{m[1]}">&gt;&gt;{m[1]}</a>' if booru_path else html.escape(m[0])
         url = m[0].rstrip(".,;:!?)")

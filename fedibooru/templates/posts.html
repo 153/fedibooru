@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% from "macros.html" import grid, tag_side, pager, token, fedi_address %}
 {% block title %}{{ q ~ ' - ' if q }}{{ booru.title if booru else settings.name }}{% endblock %}
 {% block main %} class="sided"{% endblock %}
+{% block head %}<link rel="alternate" type="application/atom+xml" title="{{ (q ~ ' - ') if q }}{{ booru.title if booru else settings.name }}" href="{{ link_to((booru.path if booru else '') ~ '/feed.atom', q=q) }}">{% endblock %}
 {% block content %}
 {% set path = booru.catalog if booru else '/posts' %}
 <aside>
@@ -14,8 +15,14 @@
   {{ tag_side(side, path, q) }}
 </aside>
 <div>
+  {% if wiki %}<div class="wiki-intro"><div class="text">{{ wiki.text|truncate(400)|text(booru.path) }}</div>
+    <a href="{{ booru.path }}/wiki/{{ wiki_name|urlencode }}">{{ 'Read more' if wiki.text|length > 400 else 'About ' ~ wiki_name|words }}</a></div>
+  {% endif %}
   <p class="meta results">{% if total > 10000 %}More than 10,000 posts{% else %}{{ many(total, 'post', 'posts') }}{% endif %}{% if q %} for <strong>{{ q }}</strong>{% endif %}
-    {% if user is none or user.show_rating == 'safe' %}{% if settings.max_rating != 'safe' %}, showing safe ones only{% endif %}{% endif %}</p>
+    {% if user is none or user.show_rating == 'safe' %}{% if settings.max_rating != 'safe' %}, showing safe ones only{% endif %}{% endif %}
+    {% if posts %}<span class="sep">·</span> <a href="{{ link_to((booru.path if booru else '') ~ '/random', q=q) }}">Random post</a>{% endif %}
+    {% if wiki_name and not wiki %}<span class="sep">·</span> <a href="{{ booru.path }}/wiki/{{ wiki_name|urlencode }}">Wiki</a>{% endif %}
+    <span class="sep">·</span> <a href="{{ link_to((booru.path if booru else '') ~ '/feed.atom', q=q) }}" title="Atom feed of the newest safe posts{{ ' in this search' if q }}">Feed</a></p>
   {% if bulk and posts %}<details class="panel bulk"><summary>Change tags on several posts</summary>
   <form method="post" action="{{ booru.path }}/bulk-tags" id="bulk" class="stack">{{ token(csrf) }}
     <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="page" value="{{ page }}">

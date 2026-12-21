@@ -19,7 +19,7 @@ from .config import settings
 
 log = logging.getLogger("fedibooru")
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 6
 
 
 def _aliases_and_implications(conn) -> None:
@@ -37,7 +37,23 @@ def _people_s_looks(conn) -> None:
     conn.exec_driver_sql("ALTER TABLE users ADD COLUMN own_look BOOLEAN NOT NULL DEFAULT 0")
 
 
-MIGRATIONS: dict[int, Callable] = {2: _aliases_and_implications, 3: _booru_css, 4: _people_s_looks}
+def _tag_wiki(conn) -> None:
+    from .models import TagWiki
+    Base.metadata.create_all(conn, tables=[TagWiki.__table__])
+
+
+def _pools_parents_and_api(conn) -> None:
+    from .models import Pool, PoolPost
+    Base.metadata.create_all(conn, tables=[Pool.__table__, PoolPost.__table__])
+    conn.exec_driver_sql("ALTER TABLE posts ADD COLUMN parent_id INTEGER REFERENCES posts(id)")
+    conn.exec_driver_sql("CREATE INDEX ix_posts_parent_id ON posts (parent_id)")
+    conn.exec_driver_sql("ALTER TABLE posts ADD COLUMN md5 VARCHAR")             # filled in as booru apps ask
+    conn.exec_driver_sql("CREATE INDEX ix_posts_md5 ON posts (md5)")
+    conn.exec_driver_sql("ALTER TABLE users ADD COLUMN api_key_hash VARCHAR")
+
+
+MIGRATIONS: dict[int, Callable] = {2: _aliases_and_implications, 3: _booru_css, 4: _people_s_looks, 5: _tag_wiki,
+                                   6: _pools_parents_and_api}
 
 
 class Base(DeclarativeBase):

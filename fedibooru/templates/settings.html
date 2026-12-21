@@ -28,6 +28,12 @@
 <h2>Your page</h2>
 <form method="post" action="/settings/profile" class="stack">{{ token(csrf) }}<label>Name <input name="display_name" maxlength="80" value="{{ user.display_name or '' }}"></label>
 <label>About you <textarea name="bio" rows="3" maxlength="500">{{ user.bio }}</textarea></label><button>Save</button></form>
+<h2 id="apps">Booru apps</h2>
+<p>Apps such as Grabber, gallery-dl and Hydrus can read Fedibooru as if it were Danbooru. Give them a booru's address, such as <code>{{ settings.base_url }}/b/name</code>.
+  Without a key they see what visitors see; with your name and a key, they see what you've chosen to see. They can't change anything.</p>
+<form method="post" action="/settings/api-key" class="inline-form">{{ token(csrf) }}
+  <button name="action" value="make">{{ 'Make a new key' if user.api_key_hash else 'Make a key' }}</button>
+  {% if user.api_key_hash %}<button class="plain" name="action" value="remove">Remove the key</button> <span class="hint">Making a new one stops the old one working.</span>{% endif %}</form>
 <h2>Password</h2>
 <form method="post" action="/settings/password" class="stack">{{ token(csrf) }}<label>Current password <input type="password" name="old" autocomplete="current-password" required></label>
 <label>New password <input type="password" name="new" autocomplete="new-password" minlength="8" required></label><button>Change it</button></form>

@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% from "macros.html" import person %}
+{% block title %}Statistics - {{ booru.title if booru else settings.name }}{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Statistics</h1>
+{% set path = booru.catalog if booru else '/posts' %}
+<dl class="details">
+  {% if not booru %}<dt>Boorus</dt><dd>{{ '{:,}'.format(n_boorus) }}</dd>{% endif %}
+  <dt>Posts</dt><dd>{{ '{:,}'.format(s.posts) }}{% if s.by_rating %} ({% for r in RATINGS if s.by_rating.get(r) %}{{ '{:,}'.format(s.by_rating[r]) }} {{ r }}{{ ', ' if not loop.last }}{% endfor %}){% endif %}</dd>
+  {% if s.by_kind|length > 1 %}<dt>Kinds</dt><dd>{% for k, n in s.by_kind|dictsort %}{{ '{:,}'.format(n) }} {{ k }}{{ '' if n == 1 else 's' }}{{ ', ' if not loop.last }}{% endfor %}</dd>{% endif %}
+  <dt>Files</dt><dd>{{ s.bytes|size }}</dd>
+  <dt>Tags</dt><dd>{{ '{:,}'.format(s.tags) }}</dd>
+  <dt>Comments</dt><dd>{{ '{:,}'.format(s.comments) }}</dd>
+  <dt>Favourites</dt><dd>{{ '{:,}'.format(s.favourites) }}</dd>
+  {% if s.first %}<dt>Since</dt><dd>{{ s.first|full_time }}</dd>{% endif %}
+</dl>
+{% if s.months %}<h2>Uploads by month</h2>
+{% set most = s.months|map(attribute=1)|max %}
+<table class="bars">{% for m, n in s.months %}<tr><th scope="row">{{ m }}</th><td><meter min="0" max="{{ most }}" value="{{ n }}">{{ n }}</meter></td><td class="n">{{ '{:,}'.format(n) }}</td></tr>{% endfor %}</table>{% endif %}
+{% if s.uploaders %}<h2>Top uploaders</h2>
+<ol class="ranks">{% for u, n in s.uploaders %}<li>{{ person(u) }} <span class="n">{{ '{:,}'.format(n) }}</span></li>{% endfor %}</ol>{% endif %}
+{% for kind, rows in s.top_tags.items() %}<h2>Top {{ kind }} tags</h2>
+<ol class="ranks tags">{% for name, n in rows %}<li class="tag-{{ kind }}"><a href="{{ link_to(path, q=name) }}">{{ name|words }}</a> <span class="n">{{ '{:,}'.format(n) }}</span></li>{% endfor %}</ol>{% endfor %}
+{% endblock %}

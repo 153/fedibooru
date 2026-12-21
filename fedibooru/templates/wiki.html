@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% from "macros.html" import token, person, when %}
+{% block title %}{{ tag_name|words }} - {{ booru.title }}{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1 class="{{ 'tag-' ~ tag.type if tag }}">{{ tag_name|words }}</h1>
+<p class="meta">{% if tag %}{{ tag.type|capitalize }} tag, on <a href="{{ link_to(booru.catalog, q=tag_name) }}">{{ many(tag.count, 'post', 'posts') }}</a>{% else %}No posts have this tag yet{% endif %}
+  {%- if aliases %}. Also written {{ aliases|map('words')|join(', ') }}{% endif %}.</p>
+{% if editing %}
+<form method="post" class="stack">{{ token(csrf) }}
+  <label>About this tag <textarea name="text" rows="12" maxlength="20000">{{ page.text if page }}</textarea>
+    <span class="hint">What it means, and when to use it or not. Links: [[other tag]] links to that tag's page, and post 123 or >>123 to a post.</span></label>
+  <label>What you changed <input name="note" maxlength="200" placeholder="optional"></label>
+  <p><button>Save</button> <a href="{{ booru.path }}/wiki/{{ tag_name|urlencode }}">Cancel</a></p></form>
+{% elif page and page.text %}<div class="text wiki">{{ page.text|text(booru.path) }}</div>
+<p class="meta">Last changed by {{ person(page.user) }}, {{ when(page.created_at) }}. <a href="{{ booru.path }}/wiki/{{ tag_name|urlencode }}/history">History</a>{% if may_edit %} · <a href="?edit=true">Edit</a>{% endif %}</p>
+{% else %}<p class="empty">Nobody has written about this tag yet.{% if may_edit %} <a href="?edit=true">Write its page.</a>{% endif %}</p>{% endif %}
+{% if related %}<h2>Related tags</h2>
+<ul class="tags columns">{% for n, t, c in related %}<li class="tag-{{ t }}"><a href="{{ booru.path }}/wiki/{{ n|urlencode }}">{{ n|words }}</a> <span class="n">{{ c }}</span></li>{% endfor %}</ul>{% endif %}
+{% endblock %}

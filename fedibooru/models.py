@@ -47,6 +47,7 @@ class User(Base):
     theme: Mapped[str] = mapped_column(default="", server_default="")          # "": not chosen
     accent: Mapped[str] = mapped_column(default="", server_default="")         # six hex digits, or "": the theme's
     own_look: Mapped[bool] = mapped_column(default=False, server_default="0")  # leave out boorus' colours and CSS
+    api_key_hash: Mapped[str | None]                               # SHA-256 of their key for booru apps, if they made one
     fetched_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
@@ -153,6 +154,7 @@ class Post(Base):
     status: Mapped[str]                                            # live, held, removed
     reason: Mapped[str] = mapped_column(default="")                # why it was removed
     sha256: Mapped[str] = mapped_column(index=True)
+    md5: Mapped[str | None] = mapped_column(index=True)            # what other booru software knows files by
     ext: Mapped[str]
     media_type: Mapped[str]
     size: Mapped[int]
@@ -164,6 +166,7 @@ class Post(Base):
     source: Mapped[str] = mapped_column(Text, default="")
     description: Mapped[str] = mapped_column(Text, default="")
     tags_locked: Mapped[bool] = mapped_column(default=False)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("posts.id"), index=True)   # another post in the booru
     score: Mapped[int] = mapped_column(default=0)                  # how many have it as a favourite
     sort: Mapped[int]                                              # published_at in microseconds
     published_at: Mapped[datetime]
@@ -236,6 +239,46 @@ class TagImplication(Base):
     booru_id: Mapped[int] = mapped_column(ForeignKey("boorus.id"), index=True)
     name: Mapped[str]
     implies: Mapped[str]
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    user: Mapped[User | None] = relationship()
+
+
+class Pool(Base):
+    """An ordered set of posts in a booru here, such as a comic's pages."""
+    __tablename__ = "pools"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booru_id: Mapped[int] = mapped_column(ForeignKey("boorus.id"), index=True)
+    name: Mapped[str]
+    description: Mapped[str] = mapped_column(Text, default="")
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+    booru: Mapped[Booru] = relationship()
+    user: Mapped[User | None] = relationship()
+
+    @property
+    def path(self) -> str:
+        return f"{self.booru.path}/pools/{self.id}"
+
+
+class PoolPost(Base):
+    __tablename__ = "pool_posts"
+    __table_args__ = (Index("ix_pool_posts_post", "post_id"),)
+    pool_id: Mapped[int] = mapped_column(ForeignKey("pools.id"), primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("posts.id"), primary_key=True)
+    position: Mapped[int]
+
+
+class TagWiki(Base):
+    """One version of the wiki page about a tag in a booru here. The newest is the page."""
+    __tablename__ = "tag_wiki"
+    __table_args__ = (Index("ix_tag_wiki_name", "booru_id", "name", "id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booru_id: Mapped[int] = mapped_column(ForeignKey("boorus.id"))
+    name: Mapped[str]
+    text: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str] = mapped_column(default="")                  # what changed, in the editor's words
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     user: Mapped[User | None] = relationship()

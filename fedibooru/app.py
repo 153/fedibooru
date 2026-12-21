@@ -22,8 +22,10 @@ from .config import settings
 from .db import SessionLocal, init_db
 from .errors import ServiceError
 from .web.account_routes import router as account_router
+from .web.api_routes import router as api_router
 from .web.deps import HERE, LoginRequired, current_user, render
 from .web.routes import router as web_router
+
 
 log = logging.getLogger("fedibooru")
 
@@ -92,6 +94,7 @@ def create_app() -> FastAPI:
 
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
     app.include_router(ap_router)
+    app.include_router(api_router)
     app.include_router(account_router)
     app.include_router(web_router)
 

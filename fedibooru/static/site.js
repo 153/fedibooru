@@ -317,3 +317,39 @@ document.querySelectorAll("[data-copy]").forEach((text) => {
   text.addEventListener("click", copy);
   text.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); copy(); } });
 });
+
+// Under a post's tag box: tags often used with those already typed. A click adds one.
+document.querySelectorAll('textarea[name="tags"][data-booru]').forEach((box) => {
+  const shelf = document.createElement("p");
+  shelf.className = "related hint";
+  shelf.hidden = true;
+  (box.closest("label") || box).after(shelf);
+  let asked = "", timer;
+  const show = async () => {
+    const typed = box.value.trim().split(/\s+/).filter((t) => t && !t.startsWith("-"));
+    const key = typed.slice(-3).join(" ");
+    if (!key || key === asked) return;
+    asked = key;
+    try {
+      const found = await (await fetch(`/api/related?booru=${encodeURIComponent(box.dataset.booru)}&tags=${encodeURIComponent(key)}`)).json();
+      const have = new Set(typed.map((t) => t.split(":").pop().toLowerCase()));
+      const fresh = found.filter((t) => !have.has(t.name)).slice(0, 12);
+      shelf.replaceChildren("Often used with these: ");
+      fresh.forEach((t) => {
+        const add = document.createElement("button");
+        add.type = "button";
+        add.className = "chip-tag plain tag-" + t.type;
+        add.textContent = t.name.replaceAll("_", " ");
+        add.addEventListener("click", () => {
+          box.value = box.value.replace(/\s*$/, " ") + t.name + " ";
+          add.remove();
+          box.focus();
+        });
+        shelf.append(add, " ");
+      });
+      shelf.hidden = !fresh.length;
+    } catch { /* suggestions are a help, not a need */ }
+  };
+  box.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(show, 500); });
+  show();
+});

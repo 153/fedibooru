@@ -1,7 +1,9 @@
 # Fedibooru design
 
 Status: 2026-12-22. Stage 1 (section 8) is built, with the differences listed in section 10. Of stage 2, aliases and
-implications, video, and uploading and tagging many at once are built. It hasn't run on a public
+implications, pools, parent and child posts, video, and uploading and tagging many at once are built. Of stage 3, the
+Shimmie2 import, a Danbooru-style API (read only, under each booru's address), tag wiki pages and custom styles are built.
+Also built: related tags, random posts, Atom feeds and statistics. It hasn't run on a public
 server, and hasn't met a real Mastodon yet. The flagship server will be [fedibooru.net](https://fedibooru.net). (Decided)
 
 Fedibooru is an image board server of the "booru" kind, where pictures are found by their tags. It federates over

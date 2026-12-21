@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "macros.html" import tag_side, token, when, person, ratings %}
+{% extends "base.html" %}{% from "macros.html" import tag_side, token, when, person, ratings, grid %}
 {% block title %}Post {{ post.number }} - {{ booru.title }}{% endblock %}
 {% block head %}{% if not booru.local %}<link rel="canonical" href="{{ post.ap_id }}">{% endif %}{% endblock %}
 {% block main %} class="sided"{% endblock %}
@@ -24,6 +24,12 @@
     {% if newer %}<a rel="prev" href="{{ link_to(newer.path, q=q) }}">Newer</a>{% else %}<span>Newer</span>{% endif %}
     <a href="{{ link_to(booru.catalog, q=q) }}">{{ 'Back to “' ~ q ~ '”' if q else 'All posts' }}</a>
     {% if older %}<a rel="next" href="{{ link_to(older.path, q=q) }}">Older</a>{% else %}<span>Older</span>{% endif %}</nav>{% endif %}
+  {% if parent %}<p class="family">This post has a parent: <a href="{{ parent.path }}">post {{ parent.number }}</a>.
+    <a href="{{ link_to(booru.catalog, q='parent:' ~ parent.number) }}">See them all</a></p>{% endif %}
+  {% for pool, before, after in in_pools %}<nav class="beside pool-nav" aria-label="Pool {{ pool.name }}">
+    {% if before %}<a href="{{ before.path }}">‹ Previous</a>{% else %}<span>‹ Previous</span>{% endif %}
+    <a href="{{ pool.path }}">Pool: {{ pool.name }}</a>
+    {% if after %}<a href="{{ after.path }}">Next ›</a>{% else %}<span>Next ›</span>{% endif %}</nav>{% endfor %}
   {% if post.kind == 'video' %}<div class="picture"><video src="{{ post.file_src }}" controls loop preload="metadata" poster="{{ post.thumb_src }}"{% if post.width %} width="{{ post.width }}" height="{{ post.height }}"{% endif %} aria-label="{{ alt }}"></video></div>
   {% elif post.kind == 'sound' %}<div class="picture sound"><img src="{{ post.thumb_src }}" alt="" width="150" height="150"><audio src="{{ post.file_src }}" controls preload="metadata" aria-label="{{ alt }}"></audio></div>
   {% else %}<a class="picture" href="{{ post.file_src }}"><img src="{{ post.file_src }}" width="{{ post.width }}" height="{{ post.height }}" alt="{{ alt }}"></a>{% endif %}
@@ -34,6 +40,8 @@
     <a href="{{ post.path }}/report">Report</a>
   </div>
   {% if post.description %}<div class="text">{{ post.description|text(booru.path) }}</div>{% endif %}
+  {% if children %}<section class="children"><h2>Child posts</h2>{{ grid(children) }}
+    <p><a href="{{ link_to(booru.catalog, q='parent:' ~ post.number) }}">This post and its children</a></p></section>{% endif %}
 
   {% if user %}<details class="panel" id="edit"><summary>Edit tags and details</summary>
   {% if post.tags_locked and not moderates %}<p>A moderator has locked this post's tags.</p>{% else %}
@@ -43,7 +51,17 @@
     {% if describes %}{{ ratings("rating", post.rating, booru.max_rating) }}
     <label>Description <textarea name="description" rows="3">{{ post.description }}</textarea></label>{% endif %}
     <button>Save</button>
-  </form>{% endif %}</details>{% endif %}
+  </form>
+  {% if booru.local %}<form method="post" action="{{ post.path }}/parent" class="inline-form">{{ token(csrf) }}
+    <label>Parent post <input name="parent" inputmode="numeric" pattern="[#>]*[0-9]*" size="8" value="{{ parent_number or '' }}" placeholder="number"></label>
+    <button>Save</button> <span class="hint">For a variation or edit of another post. Empty: none.</span></form>
+  <form method="post" action="{{ post.path }}/pool" class="inline-form">{{ token(csrf) }}
+    {% if pool_choices %}<label>Add to pool <select name="pool">{% for p in pool_choices %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>{% endif %}
+    <label>{{ 'or a new one' if pool_choices else 'Add to a new pool' }} <input name="new" maxlength="200" placeholder="name"{% if not pool_choices %} required{% endif %}></label>
+    <button name="action" value="add">Add</button></form>
+  {% for pool, _, _ in in_pools %}<form method="post" action="{{ post.path }}/pool" class="inline">{{ token(csrf) }}<input type="hidden" name="pool" value="{{ pool.id }}">
+    <button class="small plain" name="action" value="remove">Take out of “{{ pool.name }}”</button></form>{% endfor %}{% endif %}
+  {% endif %}</details>{% endif %}
 
   {% if can_remove %}<details class="panel"><summary>{{ 'Moderate' if moderates or user.is_admin else 'Remove' }}</summary>
   {% if moderates %}<form method="post" action="{{ post.path }}/lock">{{ token(csrf) }}<button name="locked" value="{{ 'false' if post.tags_locked else 'true' }}">{{ 'Unlock the tags' if post.tags_locked else 'Lock the tags' }}</button></form>{% endif %}

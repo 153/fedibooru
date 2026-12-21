@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import aliases, boorus, comments, files, posts, ratelimit, reports, search, tags, urls
+from .. import aliases, boorus, comments, feeds, files, pools, posts, stats, tagwiki, ratelimit, reports, search, tags, urls
 from ..accounts import find_handle
 from ..ap import remote, serialize, wants_activitypub
 from ..ap.remote import FetchError
@@ -18,7 +19,7 @@ from ..ap.routes import ap, comment_response, tombstone
 from ..config import settings
 from ..db import get_db
 from ..errors import ServiceError
-from ..models import Booru, Comment, LogEntry, Post, Proposal, Tag, TagChange, User
+from ..models import Booru, Comment, LogEntry, Post, Proposal, Tag, TagAlias, TagChange, User
 from .deps import FORM, address, current_user, flash, link_to, render, require_user, safe_path
 
 log = logging.getLogger("fedibooru")
@@ -154,6 +155,28 @@ def all_posts(request: Request, q: str = "", page: int = 1, user: User | None = 
     return render(request, "posts.html", user, booru=None, posts=found, total=total, page=page, q=q, side=search.tags_among(db, found))
 
 
+@router.get("/random")
+def random_post(q: str = "", user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    return _random(db, None, q, user)
+
+
+@router.get("/feed.atom")
+def site_feed(q: str = "", db: Session = Depends(get_db)):
+    return Response(feeds.atom(db, None, q[:500]), media_type="application/atom+xml")
+
+
+def _random(db: Session, booru: Booru | None, q: str, user: User | None):
+    """One post among those found, at random."""
+    query = search.parse(q)
+    query.order = "random"
+    ids = search.build(db, query, booru, user)
+    post_id = db.scalar(ids.limit(1)) if ids is not None else None
+    if post_id is None:
+        raise ServiceError("Nothing has all of that.", 404)
+    post = db.get(Post, post_id)
+    return go(link_to(post.path, q=q))
+
+
 @router.get("/boorus")
 def directory(request: Request, address: str = "", user: User | None = Depends(current_user), db: Session = Depends(get_db)):
     if address.strip():
@@ -240,9 +263,165 @@ def catalog(request: Request, handle: str, q: str = "", page: int = 1, user: Use
     booru = booru_at(request, db, user, handle)
     page = min(max(page, 1), 100_000)
     found, total = search.find(db, q, booru, user, page)
+    wiki = wiki_name = None
+    words = q.split()
+    if booru.local and len(words) == 1 and not any(c in words[0] for c in ":*-~"):   # one tag: what it's about
+        wiki_name = tagwiki.name_of(db, booru, words[0])
+        wiki = tagwiki.page(db, booru, wiki_name)
     return render(request, "posts.html", user, booru=booru, posts=found, total=total, page=page, q=q,
                   side=search.tags_among(db, found), follow=boorus.following(db, user, booru),
-                  moderates=boorus.moderates(db, user, booru), bulk=posts.may_bulk(db, user, booru))
+                  moderates=boorus.moderates(db, user, booru), bulk=posts.may_bulk(db, user, booru),
+                  wiki=wiki if wiki and wiki.text else None, wiki_name=wiki_name)
+
+
+@router.get("/b/{handle}/random")
+def booru_random(request: Request, handle: str, q: str = "", user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    return _random(db, booru_at(request, db, user, handle), q, user)
+
+
+@router.get("/b/{handle}/feed.atom")
+def booru_feed(request: Request, handle: str, q: str = "", db: Session = Depends(get_db)):
+    return Response(feeds.atom(db, booru_at(request, db, None, handle), q[:500]), media_type="application/atom+xml")
+
+
+@router.get("/b/{handle}/stats")
+def booru_stats(request: Request, handle: str, user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    return render(request, "stats.html", user, booru=booru, s=stats.of(db, booru))
+
+
+@router.get("/stats")
+def site_stats(request: Request, user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    found = stats.of(db, None)
+    n_boorus = db.scalar(select(func.count()).select_from(Booru).where(Booru.local, Booru.deleted.is_(False))) or 0
+    return render(request, "stats.html", user, booru=None, s=found, n_boorus=n_boorus)
+
+
+@router.get("/b/{handle}/wiki/{name}")
+def wiki_page(request: Request, handle: str, name: str, edit: bool = False, user: User | None = Depends(current_user),
+              db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    tag = tagwiki.name_of(db, booru, name)
+    if tag != name:
+        return go(f"{booru.path}/wiki/{quote(tag)}" + ("?edit=true" if edit else ""))
+    may_edit = False
+    if user is not None and booru.local:
+        try:
+            boorus.may_upload(db, user, booru)
+            may_edit = True
+        except ServiceError:
+            pass
+    found = db.scalar(select(Tag).where(Tag.booru_id == booru.id, Tag.name == tag))
+    return render(request, "wiki.html", user, booru=booru, tag_name=tag, tag=found, page=tagwiki.page(db, booru, tag),
+                  editing=edit and may_edit, may_edit=may_edit, related=tagwiki.related(db, booru, [tag]),
+                  aliases=list(db.scalars(select(TagAlias.old_name).where(TagAlias.booru_id == booru.id, TagAlias.new_name == tag))))
+
+
+@router.post("/b/{handle}/wiki/{name}", dependencies=FORM)
+def wiki_save(request: Request, handle: str, name: str, text: str = Form(""), note: str = Form(""),
+              user: User = Depends(require_user), db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    tag = tagwiki.name_of(db, booru, name)
+    flash(request, "Saved." if tagwiki.write(db, user, booru, tag, text, note) else "Nothing changed.")
+    return go(f"{booru.path}/wiki/{quote(tag)}")
+
+
+@router.get("/b/{handle}/wiki/{name}/history")
+def wiki_history(request: Request, handle: str, name: str, version: int = 0, user: User | None = Depends(current_user),
+                 db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    tag = tagwiki.name_of(db, booru, name)
+    versions = tagwiki.history(db, booru, tag)
+    shown = next((v for v in versions if v.id == version), None)
+    return render(request, "wiki_history.html", user, booru=booru, tag_name=tag, versions=versions, shown=shown)
+
+
+@router.get("/api/related")
+def related_tags(booru: str = "", tags: str = "", db: Session = Depends(get_db)):
+    """For the tag box: tags often used with those typed."""
+    found = boorus.find(db, booru) if booru else None
+    names = [n for n in (t.split(":", 1)[-1] for t in tags.lower().split()[:10]) if n and not n.startswith("-")]
+    if found is None or not names:
+        return JSONResponse([])
+    from .. import tags as tag_rules
+    names = [tag_rules.clean_name(n) for n in names]
+    return JSONResponse([{"name": n, "type": t, "count": c} for n, t, c in tagwiki.related(db, found, names[-3:], 15)])
+
+
+@router.get("/b/{handle}/pools")
+def pool_list(request: Request, handle: str, user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    return render(request, "pools.html", user, booru=booru, rows=pools.listed(db, booru))
+
+
+@router.post("/b/{handle}/pools", dependencies=FORM)
+def pool_create(request: Request, handle: str, name: str = Form(""), description: str = Form(""), user: User = Depends(require_user),
+                db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    pool = pools.create(db, user, booru, name, description)
+    flash(request, "Made. Add posts from their pages, or type their numbers below.")
+    return go(pool.path)
+
+
+@router.get("/b/{handle}/pools/{pool_id:int}")
+def pool_page(request: Request, handle: str, pool_id: int, user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    pool = pools.get(db, booru, pool_id)
+    every = pools.posts_in(db, pool)
+    seen = search.seen_by(user)
+    may_edit = False
+    if user is not None and booru.local:
+        try:
+            boorus.may_upload(db, user, booru)
+            may_edit = True
+        except ServiceError:
+            pass
+    return render(request, "pool.html", user, booru=booru, pool=pool, posts=[p for p in every if p.rating in seen],
+                  hidden=sum(p.rating not in seen for p in every), order=" ".join(str(p.number) for p in every),
+                  may_edit=may_edit)
+
+
+@router.post("/b/{handle}/pools/{pool_id:int}", dependencies=FORM)
+def pool_save(request: Request, handle: str, pool_id: int, name: str = Form(""), description: str = Form(""),
+              order: str | None = Form(None), delete: bool = Form(False), user: User = Depends(require_user),
+              db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    pool = pools.get(db, booru, pool_id)
+    if delete:
+        pools.delete_pool(db, user, pool)
+        flash(request, "The pool is deleted. Its posts are still here.")
+        return go(f"{booru.path}/pools")
+    left_out = pools.update(db, user, pool, name, description, order)
+    flash(request, f"Saved. Not in this booru, so left out: {', '.join(left_out)}." if left_out else "Saved.", "bad" if left_out else "info")
+    return go(pool.path)
+
+
+@router.post("/b/{handle}/{number:int}/pool", dependencies=FORM)
+def post_pool(request: Request, handle: str, number: int, pool: int = Form(0), new: str = Form(""), action: str = Form("add"),
+              user: User = Depends(require_user), db: Session = Depends(get_db)):
+    post = post_at(request, db, user, handle, number)
+    if action == "add" and new.strip():
+        found = pools.create(db, user, post.booru, new)
+    else:
+        found = pools.get(db, post.booru, pool)
+    if action == "remove":
+        pools.take_out(db, user, found, post)
+        flash(request, f"Taken out of “{found.name}”.")
+    else:
+        flash(request, f"Added to “{found.name}”." if pools.add(db, user, found, post) else f"It's in “{found.name}” already.")
+    return go(post.path)
+
+
+@router.post("/b/{handle}/{number:int}/parent", dependencies=FORM)
+def post_parent(request: Request, handle: str, number: int, parent: str = Form(""), user: User = Depends(require_user),
+                db: Session = Depends(get_db)):
+    post = post_at(request, db, user, handle, number)
+    wanted = parent.strip().lstrip("#>").strip()
+    if wanted and not wanted.isdigit():
+        raise ServiceError("Give the parent's post number, such as 123.")
+    pools.set_parent(db, user, post, int(wanted) if wanted else None)
+    flash(request, "Saved.")
+    return go(post.path)
 
 
 @router.get("/b/{handle}/comments")
@@ -498,7 +677,13 @@ def post_page(request: Request, handle: str, number: int, q: str = "", user: Use
     newer, older = search.beside(db, post, q, user) if post.status == "live" else (None, None)
     waiting = list(db.scalars(select(Proposal).where(Proposal.post_id == post.id, Proposal.author_id == user.id, Proposal.kind == "tags",
                                                      Proposal.status == "sending"))) if user and not booru.local else []
+    parent = db.get(Post, post.parent_id) if post.parent_id else None
+    in_pools = [(pool, *pools.beside(db, pool, post, highest)) for pool in pools.of_post(db, post)] if booru.local else []
     return render(request, "post.html", user, booru=booru, post=post, tags=found, typed=tags.typed(found), q=q, newer=newer,
+                  parent=parent if parent and parent.status == "live" and parent.rating in highest else None,
+                  parent_number=parent.number if parent and parent.status != "removed" else None,
+                  children=pools.children(db, post, highest), in_pools=in_pools,
+                  pool_choices=[p for p, _ in pools.listed(db, booru)[:100]] if user and booru.local else [],
                   older=older, comments=comments.on(db, post, user), favourite=posts.is_favourite(db, user, post),
                   moderates=boorus.moderates(db, user, booru), can_remove=posts.can_remove(db, user, post), waiting=waiting,
                   describes=bool(user) and (not booru.local or posts.may_describe(db, user, post)),

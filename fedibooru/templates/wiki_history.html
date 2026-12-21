@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% from "macros.html" import person, when %}
+{% block title %}History of {{ tag_name|words }} - {{ booru.title }}{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>History of <a href="{{ booru.path }}/wiki/{{ tag_name|urlencode }}">{{ tag_name|words }}</a></h1>
+{% if shown %}<h2>As it was {{ when(shown.created_at) }}</h2><div class="text wiki">{{ shown.text|text(booru.path) or '(empty)' }}</div>{% endif %}
+<ul class="rows">{% for v in versions %}<li><a href="?version={{ v.id }}">{{ when(v.created_at) }}</a> {{ person(v.user) }}{% if v.note %} <span class="meta">{{ v.note }}</span>{% endif %}{% if loop.first %} <span class="mark">now</span>{% endif %}</li>
+{% else %}<li>Nobody has written this page yet.</li>{% endfor %}</ul>
+{% endblock %}

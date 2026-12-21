@@ -5,6 +5,7 @@ What's done to a booru here happens at once. What's done to one elsewhere become
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import datetime, timezone
@@ -120,7 +121,7 @@ def add(db: Session, user: User, booru: Booru, picture: files.Picture, names: di
     _check_file(db, booru, user, picture)          # now that nobody else can write, in case it was sent twice at once
     now = utcnow()
     post = Post(booru_id=booru.id, number=number, ap_id=urls.post(booru.name, number), uploader_id=user.id, status="held",
-                sha256=picture.sha256, ext=picture.ext, media_type=picture.media_type, size=len(picture.data),
+                sha256=picture.sha256, md5=hashlib.md5(picture.data).hexdigest(), ext=picture.ext, media_type=picture.media_type, size=len(picture.data),
                 width=picture.width, height=picture.height, rating=rating, source=source, description=description,
                 sort=sort_key(now), published_at=now, updated_at=now, score=0)
     post.booru, post.uploader = booru, user

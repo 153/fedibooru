@@ -161,6 +161,18 @@ def save_view(request: Request, rating: str = Form("safe"), adult: bool = Form(F
     return back_to("/settings")
 
 
+@router.post("/settings/api-key", dependencies=FORM)
+def api_key(request: Request, action: str = Form("make"), user: User = Depends(require_user), db: Session = Depends(get_db)):
+    from .api_routes import make_key
+    if action == "remove":
+        user.api_key_hash = None
+        db.commit()
+        flash(request, "The key is gone. Apps using it see only what visitors see.")
+    else:
+        flash(request, f"Your new API key is {make_key(db, user)} . Copy it into your app now: it won't be shown again.")
+    return back_to("/settings#apps")
+
+
 @router.post("/settings/password", dependencies=FORM)
 def save_password(request: Request, old: str = Form(""), new: str = Form(""), user: User = Depends(require_user),
                   db: Session = Depends(get_db)):

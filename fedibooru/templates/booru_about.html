@@ -7,6 +7,6 @@
 <dt>Uploads</dt><dd>{{ UPLOAD_POLICIES[booru.upload_policy] }}</dd><dt>Comments</dt><dd>{{ COMMENT_POLICIES[booru.comment_policy] }}</dd>
 <dt>Ratings</dt><dd>Up to {{ booru.max_rating }}</dd>
 {% if booru.local %}<dt>Moderators</dt><dd>{% for m in moderators %}{{ person(m) }}{{ ', ' if not loop.last }}{% endfor %}</dd>{% else %}<dt>Runs on</dt><dd><a href="{{ booru.url }}">{{ booru.domain }}</a></dd>{% endif %}</dl>
-<p class="hint">To follow it from Mastodon or other software, search there for @{{ booru.name }}@{{ booru.domain }}.</p>
+<p><a href="{{ booru.path }}/stats">Statistics</a></p>
 <h2>Rules</h2>{% if booru.rules %}<div class="text">{{ booru.rules|text(booru.path) }}</div>{% else %}<p>None besides <a href="/about">the server's</a>.</p>{% endif %}
 {% if booru.local %}<h2>What moderators did</h2>{{ log_list(rows) }}{% endif %}{% endblock %}
