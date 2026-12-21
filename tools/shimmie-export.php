@@ -146,6 +146,23 @@ function yes($row, $column)
     return isset($row[$column]) && in_array(strtolower((string)$row[$column]), array('1', 't', 'true', 'y'), true);
 }
 
+/** What kind of file a post is, as its extension: from Shimmie's ext column, or its mime column, or the file's name. */
+function kind_of($row)
+{
+    static $mimes = array('image/jpeg' => 'jpg', 'image/pjpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif',
+        'image/webp' => 'webp', 'audio/mpeg' => 'mp3', 'audio/mp3' => 'mp3', 'video/mp4' => 'mp4', 'video/x-m4v' => 'm4v',
+        'video/webm' => 'webm');
+    if (isset($row['ext']) && trim($row['ext'], ". \t") !== '') {
+        return strtolower(trim($row['ext'], ". \t"));
+    }
+    $mime = isset($row['mime']) ? strtolower(trim(preg_replace('/;.*/', '', $row['mime']))) : '';
+    if (isset($mimes[$mime])) {
+        return $mimes[$mime];
+    }
+    $name = isset($row['filename']) ? strtolower(pathinfo((string)$row['filename'], PATHINFO_EXTENSION)) : '';
+    return $name !== '' ? $name : ($mime !== '' ? $mime : 'unknown');
+}
+
 /** Text that is certain to be UTF-8. */
 function text($value)
 {
@@ -281,6 +298,7 @@ put_json('shimmie.json', array('format' => 'fedibooru-shimmie-export', 'version'
     'title' => $title ? text($title[0]['value']) : '', 'posts' => $total));
 
 $kinds = array('jpg' => 1, 'jpeg' => 1, 'png' => 1, 'gif' => 1, 'webp' => 1, 'mp3' => 1, 'mp4' => 1, 'm4v' => 1, 'webm' => 1);
+// Fedibooru takes these as they are. Other kinds (Flash, other video, other sound) are counted and left out.
 $left = array('hidden' => 0, 'missing' => 0, 'other' => array());
 $done = $last = $seen = 0;
 try {
@@ -303,7 +321,7 @@ try {
         foreach ($some as $row) {
             $id = $last = (int)$row['id'];
             $seen++;
-            $ext = strtolower(trim($row['ext']));
+            $ext = kind_of($row);
             if (yes($row, 'trash') || yes($row, 'private') || ($approval && isset($row['approved']) && !yes($row, 'approved'))) {
                 $left['hidden']++;
                 continue;
