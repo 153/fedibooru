@@ -398,3 +398,41 @@ def test_blocking_a_server(servers, ann, eve):
         "id": f"{c.base}/likes/9", "type": "Like", "object": f"{a.base}/b/shut/1"}}, f"{a.base}/inbox") == 403
     ann.get(f"/b/whatever@{c.domain}", 403)
     ann.post("/admin/server", domain="127.0.0.1", action="unblock")
+
+
+def test_votes_travel(servers, ann, bob, eve):
+    """Bob on b votes on a post in a booru on a; a counts it, and so does b's copy at once. Lemmy's Dislike is a down vote."""
+    a, b, c = servers
+    vote = ann.booru("vote")
+    ann.upload("vote", "cat")
+    there = f"vote@{a.domain}"
+    bob.get(f"/b/{there}/1")
+    assert bob.post(f"/b/{there}/1/vote", value="1").status_code == 303
+    assert b.post(there, 1)["score"] == 1                                    # the copy, at once
+    wait_for(lambda: a.post("vote", 1)["score"] == 1, "bob's up vote on a")
+    bob.post(f"/b/{there}/1/vote", value="-1")
+    wait_for(lambda: a.post("vote", 1)["down_votes"] == 1 and a.post("vote", 1)["up_votes"] == 0, "the change to down")
+    assert 'aria-pressed="true" title="Vote down"' in bob.get(f"/b/{there}/1")
+    bob.post(f"/b/{there}/1/vote", value="0")
+    wait_for(lambda: a.post("vote", 1)["score"] == 0, "taking it back")
+
+    note = f"{a.base}/b/vote/1"                                              # as Lemmy does it
+    dislike = {"id": f"{c.base}/dislikes/1", "type": "Dislike", "actor": eve.id, "object": note}
+    assert signed(eve.id, c, dislike, f"{a.base}/inbox") == 202
+    assert a.post("vote", 1)["score"] == -1
+    signed(eve.id, c, {"id": f"{c.base}/undo/1", "type": "Undo", "actor": eve.id, "object": dislike}, f"{a.base}/inbox")
+    assert a.post("vote", 1)["score"] == 0
+    old = {"id": f"{c.base}/votes/1", "type": "BooruVote", "actor": eve.id, "object": note, "vote": 1, "published": "2026-12-22T10:00:00Z"}
+    signed(eve.id, c, {**old, "id": f"{c.base}/votes/2", "vote": -1, "published": "2026-12-22T11:00:00Z"}, f"{a.base}/inbox")
+    signed(eve.id, c, old, f"{a.base}/inbox")                               # arrives late: the newer vote stands
+    assert a.post("vote", 1)["score"] == -1
+    assert signed(eve.id, c, {**old, "id": f"{c.base}/votes/3", "vote": 7}, f"{a.base}/inbox") == 400
+
+    ann.post("/b/vote/settings", title="Vote", max_rating="safe", upload_policy="anyone", comment_policy="anyone",
+             listed="true")                                                  # without remoteVotes
+    note_json = httpx.get(f"{a.base}/b/vote", headers=AP).json()
+    assert note_json["remoteVotes"] is False
+    signed(eve.id, c, {**old, "id": f"{c.base}/votes/4", "vote": 1, "published": "2026-12-22T12:00:00Z"}, f"{a.base}/inbox")
+    assert a.post("vote", 1)["score"] == -1                                  # not counted
+    ann.post("/b/vote/1/vote", value="1")                                    # but votes from a still are
+    assert a.post("vote", 1)["score"] == 0

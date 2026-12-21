@@ -80,6 +80,7 @@ class Booru(Base):
     max_rating: Mapped[str] = mapped_column(default="safe")
     upload_policy: Mapped[str] = mapped_column(default="review")   # anyone, review, approved
     comment_policy: Mapped[str] = mapped_column(default="anyone")  # anyone, boorus, nobody
+    remote_votes: Mapped[bool] = mapped_column(default=True, server_default="1")   # counts votes from other servers
     max_file_bytes: Mapped[int | None]
     listed: Mapped[bool] = mapped_column(default=True)
     deleted: Mapped[bool] = mapped_column(default=False)
@@ -352,7 +353,7 @@ class Vote(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     post_id: Mapped[int] = mapped_column(ForeignKey("posts.id"), primary_key=True, index=True)
     value: Mapped[int]
-    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)  # when it was last changed: an older vote can't undo it
 
 
 class Flag(Base):

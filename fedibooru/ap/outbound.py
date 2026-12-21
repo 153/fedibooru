@@ -69,6 +69,13 @@ def send_like(db: Session, user: User, post: Post, activity_id: str | None, undo
     enqueue(db, _activity("Undo", user.ap_id, like["to"], like) if undo else like, user.ap_id, [post.booru.inbox])
 
 
+def send_vote(db: Session, user: User, post: Post, value: int) -> None:
+    """1, -1, or 0 to take a vote back. The whole vote each time, so only the newest counts."""
+    vote = {"id": urls.new_activity("vote"), "type": "BooruVote", "actor": user.ap_id, "to": [post.booru.ap_id],
+            "object": post.ap_id, "vote": value, "published": iso(utcnow())}
+    enqueue(db, vote, user.ap_id, [post.booru.inbox])
+
+
 def send_follow(db: Session, user: User, booru: Booru, activity_id: str | None, undo: bool = False) -> None:
     follow = {"id": activity_id, "type": "Follow", "actor": user.ap_id, "to": [booru.ap_id], "object": booru.ap_id}
     enqueue(db, _activity("Undo", user.ap_id, follow["to"], follow) if undo else follow, user.ap_id, [booru.inbox])

@@ -189,7 +189,8 @@ picture that is held and approved, changes its tags, comments, and sees it remov
 
 ## 10. What stage 1 does differently
 
-- Votes are only for posts in boorus on the same server, for now: they aren't sent to other servers. Favourites are.
+- Votes travel as Fedibooru's own `BooruVote`, and Lemmy's `Dislike` counts as a down vote; a `Like` stays a favourite.
+  A booru can count only votes from its own server. See [PROTOCOL.md](PROTOCOL.md), section 6.
 - The browser loads a full picture straight from the post's home server, which therefore sees the visitor's address.
 - A post from someone on another server is credited to `@boorubot`, because Mastodon refuses it otherwise. See
   [PROTOCOL.md](PROTOCOL.md), section 4.

@@ -10,7 +10,7 @@
     <dt>Post</dt><dd>{{ post.number }}</dd>
     <dt>By</dt><dd>{{ person(post.uploader) }}, {{ when(post.published_at) }}</dd>
     <dt>Rating</dt><dd>{{ post.rating|capitalize }}</dd>
-    <dt>Score</dt><dd>{{ post.score }}{% if booru.local and (post.up_votes or post.down_votes) %} <span class="meta">(+{{ post.up_votes }} / −{{ post.down_votes }})</span>{% endif %}</dd>
+    <dt>Score</dt><dd>{{ post.score }}{% if post.up_votes or post.down_votes %} <span class="meta">(+{{ post.up_votes }} / −{{ post.down_votes }})</span>{% endif %}</dd>
     <dt>Favourites</dt><dd>{{ post.fav_count }}</dd>
     <dt>Size</dt><dd>{% if post.width %}{{ post.width }} × {{ post.height }}, {% endif %}{{ post.size|size }} {{ post.ext|upper }}</dd>
     <dt>Source</dt><dd>{% if post.source %}<a href="{{ post.source }}" rel="nofollow ugc noopener">{{ post.source|replace('https://', '')|replace('http://', '')|truncate(40) }}</a>{% else %}Not given{% endif %}</dd>
@@ -42,7 +42,7 @@
   <div class="actions">
     <form method="post" action="{{ post.path }}/favourite">{{ token(csrf) }}<input type="hidden" name="q" value="{{ q }}">
       {% if favourite %}<button name="action" value="remove" aria-pressed="true">In your favourites</button>{% else %}<button name="action" value="add">Add to favourites</button>{% endif %}</form>
-    {% if booru.local and post.status == 'live' %}<form method="post" action="{{ post.path }}/vote" class="votes">{{ token(csrf) }}<input type="hidden" name="q" value="{{ q }}">
+    {% if (may_vote or (not user and (booru.local or booru.remote_votes))) and post.status == 'live' %}<form method="post" action="{{ post.path }}/vote" class="votes">{{ token(csrf) }}<input type="hidden" name="q" value="{{ q }}">
       <button class="plain" name="value" value="{{ 0 if my_vote == 1 else 1 }}" aria-pressed="{{ 'true' if my_vote == 1 else 'false' }}" title="Vote up">▲</button>
       <span class="score" title="Score">{{ post.score }}</span>
       <button class="plain" name="value" value="{{ 0 if my_vote == -1 else -1 }}" aria-pressed="{{ 'true' if my_vote == -1 else 'false' }}" title="Vote down">▼</button></form>{% endif %}

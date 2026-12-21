@@ -618,12 +618,13 @@ def booru_counter(request: Request, handle: str, digit: list[UploadFile] = File(
 @router.post("/b/{handle}/settings", dependencies=FORM)
 def booru_settings(request: Request, handle: str, title: str = Form(""), description: str = Form(""), rules: str = Form(""),
                    accent: str = Form(""), max_rating: str = Form("safe"), upload_policy: str = Form("review"),
-                   comment_policy: str = Form("anyone"), listed: bool = Form(False), drop_logo: bool = Form(False),
+                   comment_policy: str = Form("anyone"), listed: bool = Form(False), remote_votes: bool = Form(False),
+                   drop_logo: bool = Form(False),
                    logo: UploadFile | None = File(None), user: User = Depends(require_user), db: Session = Depends(get_db)):
     booru = moderated(request, db, user, handle)
     boorus.update(db, user, booru, logo.file.read(2_000_001) if logo and logo.filename else None, drop_logo, title=title,
                   description=description, rules=rules, accent=accent, max_rating=max_rating, upload_policy=upload_policy,
-                  comment_policy=comment_policy, listed=listed)
+                  comment_policy=comment_policy, listed=listed, remote_votes=remote_votes)
     flash(request, "Saved.")
     return go(f"{booru.path}/settings")
 
@@ -685,7 +686,7 @@ def post_page(request: Request, handle: str, number: int, q: str = "", user: Use
                   children=pools.children(db, post, highest), in_pools=in_pools,
                   pool_choices=[p for p, _ in pools.listed(db, booru)[:100]] if user and booru.local else [],
                   older=older, comments=comments.on(db, post, user), favourite=posts.is_favourite(db, user, post),
-                  my_vote=posts.vote_of(db, user, post), flags=flags.open_on(db, post) if booru.local else [],
+                  my_vote=posts.vote_of(db, user, post), may_vote=posts.may_vote(booru, user), flags=flags.open_on(db, post) if booru.local else [],
                   moderates=boorus.moderates(db, user, booru), can_remove=posts.can_remove(db, user, post), waiting=waiting,
                   describes=bool(user) and (not booru.local or posts.may_describe(db, user, post)),
                   alt=f"Post {post.number}: " + ", ".join(t.name.replace("_", " ") for t in found[:30]))

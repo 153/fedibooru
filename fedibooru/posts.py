@@ -505,32 +505,46 @@ def vote_of(db: Session, user: User | None, post: Post) -> int:
     return row.value if row else 0
 
 
-def vote(db: Session, user: User, post: Post, value: int) -> None:
-    """1 for up, -1 for down, 0 to take a vote back. Only on posts in boorus here, for now."""
+def may_vote(booru: Booru, user: User | None) -> bool:
+    """Whether to offer the buttons. A booru may count only votes from its own server."""
+    return user is not None and (booru.remote_votes or (booru.local and user.local))
+
+
+def vote(db: Session, user: User, post: Post, value: int, when: datetime | None = None) -> None:
+    """1 for up, -1 for down, 0 to take a vote back. A vote on a post elsewhere is sent to its home server, which has the
+    last word; the copy here counts it at once. `when`: for a vote from elsewhere, when it was made, so that one which
+    arrives late can't undo a newer one."""
+    from .ap import outbound
     if value not in (-1, 0, 1):
         raise ServiceError("A vote is up (1), down (-1) or none (0).")
-    if not post.booru.local:
-        raise ServiceError("Votes are only for posts on this server, for now.")
     if post.status != "live":
         raise ServiceError("This post isn't shown, so it can't be voted on.")
-    boorus.may_take_part(db, user, post.booru)
+    booru = post.booru
+    if not booru.remote_votes and not (booru.local and user.local):
+        raise ServiceError("This booru only counts votes from people on its own server.", 403)
+    boorus.may_take_part(db, user, booru)
     row = db.get(Vote, (user.id, post.id))
     old = row.value if row else 0
+    if row is not None and when is not None and row.created_at > when:
+        return
     if old == value:
         return
     if wait := ratelimit.votes.wait((user.id,)):
         raise ServiceError(f"That's many votes in a short time. Try again in {ratelimit.minutes(wait)}.", 429, wait)
     ratelimit.votes.count((user.id,))
     if row is None:
-        db.add(Vote(user_id=user.id, post_id=post.id, value=value))
+        db.add(Vote(user_id=user.id, post_id=post.id, value=value, created_at=when or utcnow()))
     elif value == 0:
         db.delete(row)
     else:
-        row.value = value
+        row.value, row.created_at = value, when or utcnow()
     post.up_votes = Post.up_votes + (value == 1) - (old == 1)
     post.down_votes = Post.down_votes + (value == -1) - (old == -1)
     post.score = Post.score + value - old
+    if user.local and not booru.local:
+        outbound.send_vote(db, user, post, value)
     db.commit()
+    outbound.wake()
 
 
 def history(db: Session, post: Post) -> list[TagChange]:

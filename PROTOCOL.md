@@ -28,6 +28,7 @@ A `Group` with these besides the usual properties:
 | `uploadPolicy` | `anyone`, `review` (newcomers are held) or `approved` |
 | `commentPolicy` | `anyone`, `members` (only from boorus' own software) or `nobody` |
 | `maxFileBytes` | The largest picture it takes |
+| `remoteVotes` | `false` if it counts only votes from its own server. Missing means `true` |
 | `description`, `rules`, `accent` | Plain text, and the name of a colour |
 
 ## 3. A post
@@ -52,6 +53,9 @@ A `Group` with these besides the usual properties:
   "thumbnail": "https://example.com/thumb/12",
   "uploader": "https://example.com/u/ann",
   "favourites": 3,
+  "score": 4,
+  "upVotes": 5,
+  "downVotes": 1,
   "tagsLocked": false
 }
 ```
@@ -59,7 +63,8 @@ A `Group` with these besides the usual properties:
 The attachment's `type` is `Video` for `video/mp4` and `video/webm`, and `Audio` for `audio/mpeg`, which has no width or
 height. A post's `mediaType` is one of those or `image/jpeg`, `image/png`, `image/gif` or `image/webp`.
 
-Tags are lowercase with `_` for spaces. `tagType` is `general`, `artist`, `character`, `series` or `meta`. `content`,
+Tags are lowercase with `_` for spaces. `tagType` is `general`, `artist`, `character`, `series` or `meta`. `score` is
+`upVotes` less `downVotes`; a post without them is from an older server, whose score was its `favourites`. `content`,
 `tag` and `attachment` are for other software; boorus read the rest. Copies keep the details and the thumbnail. The
 full picture stays on the home server, and `sha256` is the hash of it.
 
@@ -110,6 +115,19 @@ A sender that hears nothing sends the `Offer` again, waiting longer each time.
 - **Comment:** `Create` of a public `Note` whose `inReplyTo` is the post or a comment on it. Boorus add
   `"booruComment": true`, and then get an `Accept`, `TentativeAccept` or `Reject` of the `Create`. Others get no answer.
 - **Favourite:** `Like` of the post, and `Undo` of it.
+- **Vote:** `BooruVote` of the post, sent to the booru. It carries the whole vote, so there is nothing to undo: `vote` is
+  `1` (up), `-1` (down) or `0` (taken back), and `published` says when it was made; one older than the vote the booru
+  holds is ignored. The booru's copies learn the new score when they next fetch the post.
+
+  ```json
+  {"id": "https://example.org/activities/9", "type": "BooruVote", "actor": "https://example.org/u/bob",
+   "to": ["https://example.com/b/cats"], "object": "https://example.com/b/cats/12", "vote": -1,
+   "published": "2026-12-22T10:00:00.000Z"}
+  ```
+
+  `Dislike` of the post, as Lemmy sends it, is a down vote, and `Undo` of it takes the vote back. A `Like` stays a
+  favourite, as Mastodon means it, wherever it comes from. A booru whose `remoteVotes` is `false` counts only votes from
+  its own server, and ignores the rest.
 - **Report:** `Flag` of the post. Fedibooru sends it from the server's own actor, without saying who reported.
 - **Taking something back:** `Delete` of one's own comment or post, sent to the booru.
 

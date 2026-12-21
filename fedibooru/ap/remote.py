@@ -247,6 +247,7 @@ def store_actor(db: Session, data: dict) -> User | Booru:
         booru.max_rating = choice("maxRating", RATINGS, "explicit")
         booru.upload_policy = choice("uploadPolicy", boorus.UPLOAD_POLICIES, "review")
         booru.comment_policy = choice("commentPolicy", boorus.COMMENT_POLICIES, "anyone")
+        booru.remote_votes = data.get("remoteVotes") is not False
         most, icon = data.get("maxFileBytes"), data.get("icon")
         booru.max_file_bytes = most if type(most) is int and 0 < most < 10**12 else None
         booru.logo = _same_host(data, icon.get("url")) if isinstance(icon, dict) else None
@@ -386,6 +387,7 @@ def store_post(db: Session, booru: Booru, data: dict) -> Post | None:
     post.source, post.description = clean_url(text_of(data.get("sourceUrl"))), clean_text(text_of(data.get("description")), 5000)
     post.tags_locked, post.fav_count = data.get("tagsLocked") is True, _number(data.get("favourites"))
     post.score = _number(data["score"]) if "score" in data else post.fav_count       # older servers counted favourites
+    post.up_votes, post.down_votes = _number(data.get("upVotes")), _number(data.get("downVotes"))
     uploader = id_of(data.get("uploader"))
     known = uploader and uploader.startswith(("https://", "http://")) and len(uploader) < 1000
     post.uploader_id = user_or_stub(db, uploader).id if known and (not urls.is_local(uploader) or find_actor(db, uploader)) else None

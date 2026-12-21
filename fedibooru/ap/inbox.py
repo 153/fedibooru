@@ -15,9 +15,9 @@ from sqlalchemy.orm import Session
 
 from .. import accounts, boorus, comments, files, posts, ratelimit, tags, urls
 from ..errors import ServiceError
-from ..models import Booru, Comment, Follow, Post, Proposal, Report, User
+from ..models import Booru, Comment, Follow, Post, Proposal, Report, User, utcnow
 from ..text import clean_text, clean_url, from_html
-from . import PUBLIC, as_list, id_of, outbound, remote, text_of
+from . import PUBLIC, as_list, id_of, outbound, parse_time, remote, text_of
 
 log = logging.getLogger("fedibooru.inbox")
 
@@ -40,7 +40,8 @@ def handle(db: Session, activity: dict, signer: User | Booru) -> None:
         if signer.suspended:
             raise Ignored("suspended here", 403)
         work = {"Offer": _on_offer, "Create": _on_create, "Follow": _on_follow, "Undo": _on_undo, "Like": _on_like,
-                "Delete": _on_delete, "Update": _on_update, "Flag": _on_flag}.get(kind)
+                "Delete": _on_delete, "Update": _on_update, "Flag": _on_flag, "BooruVote": _on_vote,
+                "Dislike": _on_dislike}.get(kind)
     else:
         work = {"Accept": _on_answer, "TentativeAccept": _on_answer, "Reject": _on_answer, "Announce": _on_announce,
                 "Delete": _on_delete, "Update": _on_update}.get(kind)
@@ -290,6 +291,11 @@ def _on_undo(db: Session, activity: dict, signer: User) -> None:
     inner = activity.get("object")
     ap_id, kind = id_of(inner), inner.get("type") if isinstance(inner, dict) else None
     about = id_of(inner.get("object")) if isinstance(inner, dict) else None
+    if kind == "Dislike":                                    # Lemmy taking a down vote back
+        post = db.scalar(select(Post).where(Post.ap_id == about)) if about else None
+        if post is not None and post.booru.local and posts.vote_of(db, signer, post) == -1:
+            _voting(db, signer, post, 0, parse_time(activity.get("published")))
+        return
     if kind != "Like":
         for row in db.scalars(select(Follow).join(Booru, Follow.booru_id == Booru.id).where(Follow.user_id == signer.id)).all():
             if row.activity_id == ap_id or (kind == "Follow" and row.booru.ap_id == about):
@@ -308,6 +314,33 @@ def _on_like(db: Session, activity: dict, signer: User) -> None:
         posts.favourite(db, signer, post, id_of(activity))
     except ServiceError as e:
         raise Ignored(e.message) from None
+
+
+def _voting(db: Session, signer: User, post: Post, value: int, when) -> None:
+    try:
+        posts.vote(db, signer, post, value, when)
+    except ServiceError as e:
+        raise Ignored(e.message) from None
+
+
+def _local_post(db: Session, activity: dict) -> Post:
+    post = db.scalar(select(Post).where(Post.ap_id == id_of(activity.get("object"))))
+    if post is None or not post.booru.local:
+        raise Ignored("not about a post here")
+    return post
+
+
+def _on_vote(db: Session, activity: dict, signer: User) -> None:
+    """Fedibooru's own: the whole vote, 1, -1 or 0. A Like stays a favourite, as Mastodon means it."""
+    value = activity.get("vote")
+    if type(value) is not int or value not in (-1, 0, 1):
+        raise Ignored("a vote is 1, -1 or 0", 400)
+    _voting(db, signer, _local_post(db, activity), value, parse_time(activity.get("published")) or utcnow())
+
+
+def _on_dislike(db: Session, activity: dict, signer: User) -> None:
+    """Lemmy's down vote."""
+    _voting(db, signer, _local_post(db, activity), -1, parse_time(activity.get("published")) or utcnow())
 
 
 def _on_delete(db: Session, activity: dict, signer: User | Booru) -> None:

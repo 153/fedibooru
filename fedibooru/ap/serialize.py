@@ -54,7 +54,7 @@ def booru_actor(booru: Booru) -> dict:
         "sensitive": booru.max_rating != "safe", "postingRestrictedToMods": True, "published": iso(booru.created_at),
         "booruProtocol": PROTOCOL, "posts": booru.posts_url, "maxRating": booru.max_rating, "uploadPolicy": booru.upload_policy,
         "commentPolicy": booru.comment_policy, "maxFileBytes": settings.upload_max_bytes, "rules": booru.rules or None,
-        "accent": booru.accent or None})
+        "accent": booru.accent or None, "remoteVotes": booru.remote_votes})
 
 
 def _hashtag(name: str) -> str | None:
@@ -93,7 +93,7 @@ def post_object(db: Session, post: Post) -> dict:
         "number": post.number, "rating": post.rating, "booruTags": [{"name": t.name, "tagType": t.type} for t in found],
         "sourceUrl": post.source, "description": post.description, "sha256": post.sha256, "fileSize": post.size,
         "thumbnail": f"{urls.base()}/thumb/{post.id}", "uploader": uploader.ap_id if uploader and not uploader.deleted else None,
-        "favourites": post.fav_count, "score": post.score, "tagsLocked": post.tags_locked})
+        "favourites": post.fav_count, "score": post.score, "upVotes": post.up_votes, "downVotes": post.down_votes, "tagsLocked": post.tags_locked})
 
 
 def comment_object(comment: Comment) -> dict:

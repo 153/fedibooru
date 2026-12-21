@@ -15,6 +15,7 @@
   <label>Highest rating <select name="max_rating">{% for r in RATINGS if RATINGS.index(r) <= RATINGS.index(settings.max_rating) %}<option{% if r == booru.max_rating %} selected{% endif %}>{{ r }}</option>{% endfor %}</select>
     <span class="hint">Posts that are already here keep their rating.</span></label>
   <label class="check"><input type="checkbox" name="listed" value="true"{% if booru.listed %} checked{% endif %}> Show it in the list of boorus and in searches of the whole server</label>
+  <label class="check"><input type="checkbox" name="remote_votes" value="true"{% if booru.remote_votes %} checked{% endif %}> Count votes from people on other servers</label>
   <button>Save</button>
 </form>
 <p class="meta">Its pictures take up {{ used|size }}{% if settings.booru_storage_mb %} of {{ (settings.booru_storage_mb * 1000000)|size }}{% endif %}.</p>
