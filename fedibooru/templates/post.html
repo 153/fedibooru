@@ -27,7 +27,7 @@
     {% if moderates %}<form method="post" action="{{ post.path }}/flags" class="inline-form">{{ token(csrf) }}
       <input name="note" maxlength="500" placeholder="Why (optional)" aria-label="Why">
       <button name="action" value="keep">Keep it</button> <button class="danger" name="action" value="remove">Remove it</button></form>{% endif %}</div>{% endif %}
-  {% if q or newer or older %}<nav class="beside" aria-label="Other posts">
+  {% if q or newer or older %}<nav class="beside not-phone" aria-label="Other posts">
     {% if newer %}<a rel="prev" href="{{ link_to(newer.path, q=q) }}">Newer</a>{% else %}<span>Newer</span>{% endif %}
     <a href="{{ link_to(booru.catalog, q=q) }}">{{ 'Back to “' ~ q ~ '”' if q else 'All posts' }}</a>
     {% if older %}<a rel="next" href="{{ link_to(older.path, q=q) }}">Older</a>{% else %}<span>Older</span>{% endif %}</nav>{% endif %}
@@ -39,24 +39,33 @@
     {% if after %}<a href="{{ after.path }}">Next ›</a>{% else %}<span>Next ›</span>{% endif %}</nav>{% endfor %}
   {% if post.kind == 'video' %}<div class="picture"><video src="{{ post.file_src }}" controls loop preload="metadata" poster="{{ post.thumb_src }}"{% if post.width %} width="{{ post.width }}" height="{{ post.height }}"{% endif %} aria-label="{{ alt }}"></video></div>
   {% elif post.kind == 'sound' %}<div class="picture sound"><img src="{{ post.thumb_src }}" alt="" width="150" height="150"><audio src="{{ post.file_src }}" controls preload="metadata" aria-label="{{ alt }}"></audio></div>
-  {% else %}<a class="picture" href="{{ post.file_src }}"><img src="{{ post.file_src }}" width="{{ post.width }}" height="{{ post.height }}" alt="{{ alt }}"></a>{% endif %}
+  {% else %}<a class="picture" href="{{ post.file_src }}" data-zoom title="Tap to see it at full size"><img src="{{ post.file_src }}" width="{{ post.width }}" height="{{ post.height }}" alt="{{ alt }}"></a>{% endif %}
+  {% if q or newer or older %}<nav class="beside phone-only steps" aria-label="Other posts">
+    {% if newer %}<a class="button plain" rel="prev" href="{{ link_to(newer.path, q=q) }}">‹ Newer</a>{% else %}<span>‹ Newer</span>{% endif %}
+    <a href="{{ link_to(booru.catalog, q=q) }}">{{ 'Back to “' ~ q ~ '”' if q else 'All posts' }}</a>
+    {% if older %}<a class="button plain" rel="next" href="{{ link_to(older.path, q=q) }}">Older ›</a>{% else %}<span>Older ›</span>{% endif %}</nav>{% endif %}
   <div class="actions">
-    <form method="post" action="{{ post.path }}/favourite">{{ token(csrf) }}<input type="hidden" name="q" value="{{ q }}">
+    {% if user %}<form method="post" action="{{ post.path }}/favourite">{{ token(csrf) }}<input type="hidden" name="q" value="{{ q }}">
       {% if favourite %}<button name="action" value="remove" aria-pressed="true">In your favourites</button>{% else %}<button name="action" value="add">Add to favourites</button>{% endif %}</form>
-    {% if post.status == 'live' %}<form method="post" action="{{ post.path }}/showcase">{{ token(csrf) }}<button class="plain"{% if on_page %} aria-pressed="true"{% endif %}>{{ 'On your page' if on_page else 'Show on my page' }}</button></form>{% endif %}
-    {% if (may_vote or (not user and (booru.local or booru.remote_votes))) and post.status == 'live' %}<form method="post" action="{{ post.path }}/vote" class="votes">{{ token(csrf) }}<input type="hidden" name="q" value="{{ q }}">
+    {% if post.status == 'live' %}<form method="post" action="{{ post.path }}/showcase" class="not-phone">{{ token(csrf) }}<button class="plain"{% if on_page %} aria-pressed="true"{% endif %}>{{ 'On your page' if on_page else 'Show on my page' }}</button></form>{% endif %}
+    {% if may_vote and post.status == 'live' %}<form method="post" action="{{ post.path }}/vote" class="votes">{{ token(csrf) }}<input type="hidden" name="q" value="{{ q }}">
       <button class="plain" name="value" value="{{ 0 if my_vote == 1 else 1 }}" aria-pressed="{{ 'true' if my_vote == 1 else 'false' }}" title="Vote up">▲</button>
       <span class="score" title="Score">{{ post.score }}</span>
       <button class="plain" name="value" value="{{ 0 if my_vote == -1 else -1 }}" aria-pressed="{{ 'true' if my_vote == -1 else 'false' }}" title="Vote down">▼</button></form>{% endif %}
-    <a href="{{ post.path }}/history">Tag history</a>
-    {% if booru.local and post.status == 'live' %}<a href="{{ post.path }}/flag">Flag</a>{% endif %}
-    <a href="{{ post.path }}/report">Report</a>
+    {% else %}<p class="guest-note"><a href="/login?next={{ here|urlencode }}">Log in</a>{% if settings.open_signups %} or <a href="/register">sign up</a>{% endif %} to keep favourites, vote and comment.</p>{% endif %}
+    <details class="menu more"><summary aria-label="More" title="More">More…</summary><div>
+      <a href="{{ post.path }}/history">Tag history</a>
+      <a href="{{ post.file_src }}">Open the file</a>
+      {% if user and post.status == 'live' %}<form method="post" action="{{ post.path }}/showcase" class="phone-only">{{ token(csrf) }}<button class="plain">{{ 'Take off your page' if on_page else 'Show on your page' }}</button></form>{% endif %}
+      {% if booru.local and post.status == 'live' %}<a href="{{ post.path }}/flag" title="Asks in the open, with a reason, for the moderators to remove it">Suggest removing it</a>{% endif %}
+      <a href="{{ post.path }}/report" title="Only the moderators and admins see it">Report it privately</a>
+    </div></details>
   </div>
   {% if post.description %}<div class="text">{{ post.description|text(booru.path) }}</div>{% endif %}
   {% if children %}<section class="children"><h2>Child posts</h2>{{ grid(children) }}
     <p><a href="{{ link_to(booru.catalog, q='parent:' ~ post.number) }}">This post and its children</a></p></section>{% endif %}
 
-  {% if user %}<details class="panel" id="edit"><summary>Edit tags and details</summary>
+  {% if user %}<details class="panel later" id="edit"><summary>Edit tags and details</summary>
   {% if post.tags_locked and not moderates %}<p>A moderator has locked this post's tags.</p>{% else %}
   <form method="post" action="{{ post.path }}/edit">{{ token(csrf) }}<input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="before" value="{{ typed }}">
     <label>Tags <textarea name="tags" rows="4" data-tags="list" data-booru="{{ booru.handle }}" autocapitalize="off" spellcheck="false">{{ typed }}</textarea></label>
@@ -76,7 +85,7 @@
     <button class="small plain" name="action" value="remove">Take out of “{{ pool.name }}”</button></form>{% endfor %}{% endif %}
   {% endif %}</details>{% endif %}
 
-  {% if can_remove %}<details class="panel"><summary>{{ 'Moderate' if moderates or user.is_admin else 'Remove' }}</summary>
+  {% if can_remove %}<details class="panel later"><summary>{{ 'Moderate' if moderates or user.is_admin else 'Remove' }}</summary>
   {% if moderates %}<form method="post" action="{{ post.path }}/lock">{{ token(csrf) }}<button name="locked" value="{{ 'false' if post.tags_locked else 'true' }}">{{ 'Unlock the tags' if post.tags_locked else 'Lock the tags' }}</button></form>{% endif %}
   <form method="post" action="{{ post.path }}/remove">{{ token(csrf) }}
     <label>Why it's removed <input name="reason" maxlength="500"></label>

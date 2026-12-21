@@ -25,6 +25,11 @@
       <span class="server">{% if not booru.local %}{{ booru.domain }}, seen {% endif %}on <a href="/">{{ settings.name }}</a></span></div>
   </div>
   {% else %}<a class="brand" href="/">{{ settings.name }}</a>{% endif %}
+  {#- On phones the search and the links fold away behind these; see style.css. They need no script. -#}
+  <details class="phone-only find-toggle"{% if q %} open{% endif %}><summary aria-label="Search" title="Search"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15 15l6 6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></summary></details>
+  {% if not user %}<a class="phone-only quick" href="/login?next={{ here|urlencode }}">Log in</a>
+  {% elif booru %}<a class="phone-only quick button" href="{{ booru.path }}/upload">Upload</a>{% endif %}
+  <details class="phone-only nav-toggle"><summary aria-label="Menu" title="Menu"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>{% if duties or unread %}<span class="count">{{ (duties or 0) + (unread or 0) }}</span>{% endif %}</summary></details>
   <form class="find" action="{{ booru.catalog if booru else '/posts' }}" method="get" role="search">
     <input type="search" name="q" value="{{ q or '' }}" data-tags="search" data-booru="{{ booru.handle if booru else '' }}" autocomplete="off" autocapitalize="off" spellcheck="false"
       placeholder="{{ 'Search ' ~ booru.title if booru else 'Search all boorus by tag' }}" aria-label="{{ 'Search ' ~ booru.title if booru else 'Search all boorus by tag' }}">
@@ -38,7 +43,7 @@
       <a href="{{ booru.path }}/tags">Tags</a>
       <a href="{{ booru.path }}/about">About</a>
       {% if moderates %}<a href="{{ booru.path }}/review">Review</a><a href="{{ booru.path }}/settings">Settings</a>{% endif %}
-      <a class="button" href="{{ booru.path }}/upload">Upload</a>
+      <a class="button{{ ' not-phone' if user }}" href="{{ booru.path }}/upload">Upload</a>
     {% else %}
       <a href="/posts">Posts</a>
       <a href="/boorus">Boorus</a>
@@ -58,8 +63,9 @@
         <form method="post" action="/logout">{{ token(csrf) }}<button class="plain">Log out</button></form>
       </div></details>
     {% else %}
-      <a href="/login?next={{ here|urlencode }}">Log in</a>
+      <a class="not-phone" href="/login?next={{ here|urlencode }}">Log in</a>
       {% if settings.open_signups %}<a class="{{ 'plain' if booru else 'button' }}" href="/register">Sign up</a>{% endif %}
+      {% if booru %}<a class="phone-only" href="/">{{ settings.name }}: every booru</a>{% endif %}
     {% endif %}
   </nav>
 </header>{% endblock %}
@@ -80,11 +86,13 @@
   <a href="/stats">Statistics</a>
   <a href="/artists">Artists</a>
   {% if settings.contact %}<span>Takedowns: {{ settings.contact }}</span>{% endif %}
+  {% if user %}<a href="/settings#look">Look</a>
+  {% else %}<details class="theme-look"><summary>Look</summary>
   <form method="post" action="/theme" class="theme-pick">{{ token(csrf) }}<input type="hidden" name="back" value="{{ here }}">
     <label>Theme <select name="theme">{% for key, name, _ in themes %}<option value="{{ key }}"{% if key == theme %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
     <label title="Links, buttons and highlights">Accent <input type="color" name="accent" value="#{{ accent or '14548f' }}"></label>
     <input type="hidden" name="accent_was" value="{{ accent or '14548f' }}">
-    <button class="small">Use</button>{% if accent %} <button class="small plain" name="accent_reset" value="true" title="Go back to the theme's own accent">Reset accent</button>{% endif %}</form>
+    <button class="small">Use</button>{% if accent %} <button class="small plain" name="accent_reset" value="true" title="Go back to the theme's own accent">Reset accent</button>{% endif %}</form></details>{% endif %}
   <a href="https://github.com/153/fedibooru">fedibooru {{ version }}</a>
 </footer>
 </body>

@@ -265,3 +265,70 @@ details.inline { display: inline-block; } details.inline > summary { cursor: poi
 .artist-head .actions { display: flex; gap: .4rem; }
 .tags .artist-link { font-size: .75rem; color: var(--faint); margin-left: .2rem; }
 .letters a { display: inline-block; min-width: 1.3em; }
+
+/* Phones: the header is one row (name, search, log in or upload, menu); the search and the links unfold below it.
+   details[open] ~ … shows them, so no script is needed. */
+.phone-only { display: none !important; }
+@media (max-width: 760px) {
+  .phone-only { display: revert !important; } a.phone-only.quick { display: inline-flex !important; } .not-phone { display: none !important; }
+  header.site { flex-wrap: wrap; gap: .4rem .5rem; padding: .45rem .75rem; }
+  header.site > .brand, header.site > .brands { flex: 1 1 0; min-width: 0; }
+  header.in-booru .brand { font-size: 1.15rem; } .logo { width: 2.2rem; height: 2.2rem; }
+  .find-toggle, .nav-toggle { flex: none; }
+  .find-toggle > summary, .nav-toggle > summary { list-style: none; display: grid; place-items: center; position: relative;
+    width: 44px; height: 44px; border-radius: 6px; cursor: pointer; color: var(--ink); }
+  .find-toggle > summary::-webkit-details-marker, .nav-toggle > summary::-webkit-details-marker { display: none; }
+  .find-toggle[open] > summary, .nav-toggle[open] > summary { background: var(--well); }
+  .nav-toggle .count { position: absolute; top: 2px; right: 0; }
+  a.quick { align-items: center; min-height: 44px; padding: 0 .8rem; }
+  a.quick:not(.button) { font-weight: 600; }
+  details.find-toggle:not([open]) ~ .find, details.nav-toggle:not([open]) ~ nav { display: none; }
+  header.site .find { order: 3; flex-basis: 100%; max-width: none; }
+  header.site .find input, header.site .find button { min-height: 44px; }
+  header.site nav { order: 4; flex-basis: 100%; flex-direction: column; align-items: stretch; gap: 0; margin: 0;
+    border-top: 1px solid var(--rule); }
+  header.site nav > a, header.site nav .menu > summary { display: flex; align-items: center; min-height: 46px; padding: 0 .3rem;
+    border-bottom: 1px solid var(--rule); text-decoration: none; font-size: 1.05rem; }
+  header.site nav > a.button, header.site nav > a.plain { background: none; border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; color: var(--accent); }
+  header.site nav .menu { position: static; } header.site nav .menu > summary { color: var(--ink); font-weight: 600; }
+  header.site nav .menu > div { position: static; border: 0; padding: 0 0 .4rem; min-width: 0; background: none; }
+  header.site nav .menu > div a, header.site nav .menu button { min-height: 44px; display: flex; align-items: center; padding: 0 .8rem; }
+}
+
+/* A post. On phones: the picture, the way to the next one, what can be done, then what it is (the sidebar), and the
+   comments last. The article lets its parts take their place among the sidebar's. */
+.guest-note { margin: 0; color: var(--faint); }
+.actions .more { margin-left: auto; } .actions .more > summary { color: var(--accent); list-style: none; padding: .3rem .2rem; }
+.actions .more > summary::-webkit-details-marker { display: none; }
+.actions .more > div { top: 2.2rem; } .actions .more form { margin: 0; } .actions .more button.plain { color: var(--ink); text-align: left; width: 100%; }
+.picture.zoomed { overflow: auto; max-height: none; } .picture.zoomed img { max-width: none; max-height: none; }
+@media (max-width: 760px) {
+  main.sided > article.post { display: contents; }
+  main.sided > aside { order: 2; } main.sided > article.post > .later { order: 3; } main.sided > article.post > #comments { order: 4; }
+  main.sided > article.post > * { min-width: 0; }
+  .post .picture { margin-inline: -.9rem; }
+  .steps { margin: .5rem 0 0; } .steps > a.button, .steps > span { min-height: 44px; display: inline-flex; align-items: center; padding: 0 .9rem; }
+  .steps > a.button { border: 1px solid var(--rule); }
+  .post > .actions { margin: .5rem 0 .25rem; }
+  .actions .more > div { right: 0; }
+}
+
+.follow-box { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
+footer.site .theme-look > summary { cursor: pointer; color: var(--accent); }
+footer.site .theme-look[open] { flex-basis: 100%; } footer.site .theme-look[open] > summary { margin-bottom: .5rem; }
+
+/* Phones: things to tap are at least 44 pixels tall, and tables of two columns become cards. */
+@media (max-width: 760px) {
+  footer.site { gap: 0 1.1rem; } footer.site a, footer.site summary { display: inline-flex; align-items: center; min-height: 44px; }
+  .actions > a, .actions > form > button, .actions .more > summary, .pager a, .pager strong, .beside > a, .beside > span,
+  .comment .actions a, .comment .actions button { display: inline-flex; align-items: center; min-height: 44px; }
+  .tags li { padding: 0; } .tags li > a:not(.sign) { display: inline-block; padding: .6rem 0; } .tags .sign { padding: .6rem 0; }
+  button, .button { min-height: 44px; } button.small { min-height: 38px; }
+  .votes button { min-width: 44px; }
+  .menu > div a, .menu button { min-height: 44px; display: flex; align-items: center; }
+  table.cards, table.cards tbody, table.cards tr, table.cards td { display: block; }
+  table.cards tr:first-child { display: none; } table.cards tr { padding: .6rem 0; border-bottom: 1px solid var(--rule); }
+  table.cards td { border: 0; padding: .1rem 0; overflow-wrap: anywhere; }
+}
+.steps > a.button { background: none; color: var(--accent); }
+@media (max-width: 760px) { header.site nav > a.phone-only { display: flex !important; } }

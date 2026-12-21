@@ -7,12 +7,12 @@
 <aside>
   {% if booru %}
   {% if booru.description and booru.description|trim|lower != booru.title|trim|lower %}<p>{{ booru.description }}</p>{% endif %}
-  {{ fedi_address(booru) }}
-  <form method="post" action="{{ booru.path }}/follow">{{ token(csrf) }}
-    {% if follow %}<button name="action" value="unfollow">{{ 'Following' if follow.accepted else 'Asked to follow' }} (stop)</button>
-    {% else %}<button name="action" value="follow">Follow</button>{% endif %}</form>
   {% endif %}
   {{ tag_side(side, path, q) }}
+  {% if booru %}<div class="follow-box">{{ fedi_address(booru) }}
+  <form method="post" action="{{ booru.path }}/follow">{{ token(csrf) }}
+    {% if follow %}<button name="action" value="unfollow">{{ 'Following' if follow.accepted else 'Asked to follow' }} (stop)</button>
+    {% else %}<button name="action" value="follow">Follow</button>{% endif %}</form></div>{% endif %}
 </aside>
 <div>
   {% if wiki %}<div class="wiki-intro"><div class="text">{{ wiki.text|truncate(400)|text(booru.path) }}</div>

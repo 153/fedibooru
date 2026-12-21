@@ -1,9 +1,9 @@
 {% extends "base.html" %}{% from "macros.html" import grid, booru_list %}
 {% block content %}
 {% if not user %}<section class="welcome">
-  <h1>Picture boards, sorted by tags</h1>
-  <p>Start a board for anything and fill it with others. Boards here are part of the Fediverse, so people on other Fedibooru servers can add to yours with the account they already have, and people on Mastodon can follow it.</p>
-  <p>{% if settings.open_signups %}<a class="button" href="/register">Sign up</a> {% endif %}<a href="/posts">Browse every post</a></p>
+  <h1>Find pictures by what's in them</h1>
+  <p>Every picture here is tagged, so you can search for just what you like, or look through the newest below. With an account you can keep favourites, add pictures, and start a board of your own.</p>
+  <p><a class="button" href="/posts">See every picture</a>{% if settings.open_signups %} <a class="button plain" href="/register">Sign up</a>{% endif %} <a href="/about#how">How this works</a></p>
 </section>{% endif %}
 {% if followed %}<h2>You follow</h2>{{ booru_list(followed) }}{% endif %}
 <h2>Newest pictures</h2>

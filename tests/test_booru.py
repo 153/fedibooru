@@ -332,12 +332,12 @@ def test_reports(admin, ann, bob, guest):
     path = ann.upload(b)
     assert guest.post(f"{path}/report", kind="illegal", text="look <here>").status_code == 303
     assert guest.post(f"{path}/report", kind="nonsense").status_code == 400
-    assert "look &lt;here&gt;" in ann.get("/reports") and "look &lt;here&gt;" in admin.get("/reports") and "look" not in bob.get("/reports")
+    assert "look &lt;here&gt;" in ann.get("/reports") and "look &lt;here&gt;" in admin.get("/reports") and "look &lt;here&gt;" not in bob.get("/reports")
     with SessionLocal() as db:
         report = db.scalar(select(Report).order_by(Report.id.desc()))
     assert bob.post(f"/reports/{report.id}/close").status_code == 403
     ann.post(f"/reports/{report.id}/close")
-    assert "look" not in admin.get("/reports")
+    assert "look &lt;here&gt;" not in admin.get("/reports")
 
 
 def test_comments(ann, bob, guest):
@@ -447,7 +447,7 @@ def test_post_counter(ann, bob, guest):
     assert 'class="counter"' not in guest.get(f"/b/{b}?q=tagme")
     def digit(n, name=None):
         return ("digit", (name or f"{n}.gif", picture("GIF", (20, 40)), "image/gif"))
-    assert bob.post(f"/b/{b}/counter", page=f"/b/{b}", files=[digit(n) for n in range(10)]).status_code == 403
+    assert bob.post(f"/b/{b}/counter", files=[digit(n) for n in range(10)]).status_code == 403
     assert "9 is missing" in ann.post(f"/b/{b}/counter", page=f"/b/{b}/settings", files=[digit(n) for n in range(9)]).text
     two = ann.post(f"/b/{b}/counter", page=f"/b/{b}/settings", files=[digit(n) for n in range(10)] + [digit(1, "one_1.gif")])
     assert "two pictures for 1" in two.text
@@ -655,7 +655,7 @@ def test_booru_css(ann, bob, guest):
     settings_page = f"/b/{b}/settings"
     assert f"/b/{b}/style.css" not in guest.get(f"/b/{b}")
     good = ".counter img { background: light-dark(transparent, #fff); }\r\n.front-title { color: red; }"
-    assert bob.post(f"/b/{b}/css", page=f"/b/{b}", css=good).status_code == 403
+    assert bob.post(f"/b/{b}/css", css=good).status_code == 403
     ann.post(f"/b/{b}/css", page=settings_page, css=good)
     front = guest.get(f"/b/{b}")
     assert '<p class="front-home"><a href="/">' in front and 'href="/boorus">Other boorus</a>' in front
@@ -1546,3 +1546,20 @@ def test_artist_pages(admin, ann, bob, guest):
     assert "<dt>Artist</dt>" not in guest.get(f"/b/{two}/1")
     admin.post("/artist/mei_tan/manage", page="/artist/mei_tan", action="link", booru=two)
     assert found(two, "mei_tan") == [1]
+
+
+def test_what_visitors_see(ann, guest):
+    b = ann.booru()
+    ann.upload(b, "cat")
+    ann.upload(b, "cat")
+    page = guest.get(f"/b/{b}/1")
+    assert "Add to favourites" not in page and "Show on my page" not in page and "Vote up" not in page
+    assert "to keep favourites, vote and comment" in page and "Report it privately" in page and "Suggest removing it" in page
+    assert 'rel="prev"' in page and "‹ Newer" in page and "data-zoom" in page
+    mine = ann.get(f"/b/{b}/1")
+    assert "Add to favourites" in mine and "Vote up" in mine and "to keep favourites" not in mine
+    assert 'class="phone-only quick button"' in mine and 'class="phone-only quick"' in page     # Upload, or Log in
+    front = guest.get("/")
+    assert "Find pictures by what" in front and "/about#how" in front and 'class="theme-look"' in front
+    assert 'id="how"' in guest.get("/about") and 'href="/settings#look">Look' in ann.get("/")
+    assert 'class="cards"' in guest.get("/help")

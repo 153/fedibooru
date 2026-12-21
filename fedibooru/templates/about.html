@@ -2,14 +2,18 @@
 {% block title %}About {{ settings.name }}{% endblock %}
 {% block main %} class="narrow"{% endblock %}
 {% block content %}<h1>About {{ settings.name }}</h1>
-<p>This server hosts boorus: picture boards where everything is found by its tags. Any member can start one. Boorus are part of the Fediverse, so people on other servers can follow them and add to them.</p>
+<p>This server hosts boorus: picture boards where everything is found by its tags. Any member can start one.</p>
+<h2 id="how">How this works</h2>
+<p>Each picture has tags saying what's in it, such as <code>cat</code> or <code>red_hat</code>. Search for a few tags to find the pictures that have all of them; <a href="/help">search help</a> has more ways to search.</p>
+<p>A board is called a <strong>booru</strong>. Each has its own pictures, tags, rules and moderators, and anyone with an account can start one.</p>
+<p>Boorus are part of the <strong>Fediverse</strong>: many independent servers, such as Mastodon, that talk to each other. People with an account on another Fedibooru server can add to the boorus here without signing up again, and people on Mastodon can follow a booru to see its new pictures. A booru's address, such as <code>!cats@{{ settings.domain }}</code>, is how other servers find it.</p>
 <h2>Rules of this server</h2>
 <ul><li>Sexual content involving minors is forbidden, drawn or not. It's removed, and the picture and account are banned.</li>
 <li>Nothing that's illegal, and no intimate pictures of people who haven't agreed to it.</li>
 <li>Posts here can be rated up to <strong>{{ settings.max_rating }}</strong>. Choose the rating honestly.</li>
 <li>Each booru has rules of its own besides these.</li></ul>
 <h2>Asking for something to be removed</h2>
-<p>Every post has a Report link, and you don't need an account to use it.{% if settings.contact %} You can also write to {{ settings.contact }}.{% endif %}</p>
+<p>Every post has “Report it privately” under More…, and you don't need an account to use it.{% if settings.contact %} You can also write to {{ settings.contact }}.{% endif %}</p>
 <h2>What this server keeps about you</h2>
 <p>Your name, password (scrambled so it can't be read back), profile and settings, and what you post.
   {% if settings.keep_addresses_days %}To stop one person making many accounts to spam with, it also keeps the

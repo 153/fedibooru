@@ -286,6 +286,19 @@ document.addEventListener("keydown", (e) => {
 
 document.addEventListener("click", (e) => {
   document.querySelectorAll("details.menu[open]").forEach((menu) => { if (!menu.contains(e.target)) menu.open = false; });
+  // The phone menu unfolds the header's links below it: a click anywhere but the header folds them away.
+  document.querySelectorAll("details.nav-toggle[open]").forEach((menu) => { if (!menu.closest("header").contains(e.target)) menu.open = false; });
+});
+
+// Opening the search on a phone puts the cursor in it.
+document.querySelector("details.find-toggle")?.addEventListener("toggle", (e) => {
+  if (e.target.open) e.target.closest("header").querySelector(".find input")?.focus();
+});
+
+// On a phone, opening the menu shows the account's links at once, rather than one more thing to tap.
+document.querySelector("details.nav-toggle")?.addEventListener("toggle", (e) => {
+  const account = e.target.closest("header").querySelector("nav details.menu");
+  if (account) account.open = e.target.open;
 });
 
 // A picture that's on its way twice would be refused the second time.
@@ -359,4 +372,24 @@ document.querySelectorAll("input[type=checkbox][data-tick-all]").forEach((all) =
   const boxes = () => [...document.querySelectorAll(`input[type=checkbox][form="${all.dataset.tickAll}"]`)];
   all.closest("label").hidden = false;
   all.addEventListener("change", () => boxes().forEach((b) => { b.checked = all.checked; }));
+});
+
+// A post's picture: a tap shows it at full size, in place, when it's shown smaller; another tap fits it again. On a
+// phone, a swipe goes to the next or previous post, as the arrow keys do.
+document.querySelectorAll("a[data-zoom]").forEach((link) => {
+  const img = link.querySelector("img");
+  link.addEventListener("click", (e) => {
+    if (link.classList.contains("zoomed") || img.naturalWidth > img.clientWidth + 2 || img.naturalHeight > img.clientHeight + 2) {
+      e.preventDefault();
+      link.classList.toggle("zoomed");
+      link.title = link.classList.contains("zoomed") ? "Tap to fit it to the screen" : "Tap to see it at full size";
+    }
+  });
+  let start = null;
+  link.addEventListener("touchstart", (e) => { start = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+  link.addEventListener("touchend", (e) => {
+    if (!start || link.classList.contains("zoomed")) return;
+    const dx = e.changedTouches[0].clientX - start[0], dy = e.changedTouches[0].clientY - start[1];
+    if (Math.abs(dx) > 70 && Math.abs(dy) < 50) document.querySelector(`a[rel="${dx < 0 ? "next" : "prev"}"]`)?.click();
+  });
 });
