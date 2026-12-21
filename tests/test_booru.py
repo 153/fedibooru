@@ -709,9 +709,10 @@ def test_themes_and_accents(ann, guest):
 
 def test_booru_address_is_shown(ann, guest):
     b = ann.booru()
-    for page in (f"/b/{b}", f"/b/{b}/posts"):
-        shown = guest.get(page)
-        assert f'<code data-copy title="Click to copy">!{b}@testserver</code>' in shown and "Mastodon" not in shown
+    shown = guest.get(f"/b/{b}/posts")
+    assert f'<code data-copy title="Click to copy">!{b}@testserver</code>' in shown and "Mastodon" not in shown
+    front = guest.get(f"/b/{b}")                                      # the front page keeps to the essentials
+    assert "data-copy" not in front and "/follow" not in front and 'href="/help"' not in front.split("<footer")[0]
     ann.post(f"/b/{b}/settings", page=f"/b/{b}/settings", title="Giko Booru", description=" giko booru ", max_rating="safe",
              upload_policy="anyone", comment_policy="anyone", listed="true")
     assert "<p> giko booru </p>" not in guest.get(f"/b/{b}/posts")      # only the title again: not shown twice

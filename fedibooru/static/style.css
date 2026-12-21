@@ -154,12 +154,10 @@ main.front { max-width: 46rem; margin: 0 auto; padding-top: 12vh; text-align: ce
 .front-title .logo { height: 1em; width: auto; vertical-align: -.12em; border-radius: 6px; }
 .front-about { color: var(--faint); margin: 0 0 1rem; }
 .front-links { display: flex; flex-wrap: wrap; justify-content: center; gap: .3rem 1.1rem; margin: 0 0 1.4rem; font-size: 1.05rem; }
-.front-search { display: flex; gap: .5rem; max-width: 36rem; margin: 0 auto .3rem; }
+.front-search { display: flex; gap: .5rem; max-width: 36rem; margin: 0 auto 2rem; }
 .front-search input { flex: 1; min-width: 0; font-size: 1.2rem; padding: .6rem .8rem; }
 .front-search button { font-size: 1.1rem; padding-inline: 1.2rem; }
-.front-help { font-size: .85rem; margin: 0 0 2rem; } .front-help a { color: var(--faint); }
 main.front .counter { margin-bottom: 1.5rem; }
-.front-follow { margin: 0 0 .5rem; } .front-server { font-size: .85rem; color: var(--faint); } .front-server a { color: inherit; }
 .comment.recent { display: flex; gap: .9rem; align-items: flex-start; }
 .comment.recent .thumb { flex: none; } .comment.recent .thumb img { display: block; width: 90px; height: 90px; object-fit: contain; background: var(--sheet); border-radius: 4px; }
 .comment.recent > div { min-width: 0; }
@@ -206,4 +204,3 @@ footer.site .theme-pick input[type=color], .accent-choice input[type=color] { wi
 .fedi-address code { user-select: all; overflow-wrap: anywhere; font-size: .95rem; cursor: copy; align-self: flex-start; border-radius: 3px; }
 .fedi-address code:hover { outline: 1px dashed var(--faint); outline-offset: 2px; }
 .fedi-address code.copied::after { content: " ✓"; color: var(--accent); }
-main.front .fedi-address { align-items: center; margin-bottom: .6rem; } main.front .fedi-address code { align-self: center; }

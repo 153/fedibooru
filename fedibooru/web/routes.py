@@ -231,8 +231,7 @@ def booru_page(request: Request, handle: str, q: str | None = None, page: int | 
     if q is not None or page is not None:
         return catalog(request, handle, q or "", page or 1, user, db)
     booru = booru_at(request, db, user, handle)
-    return render(request, "booru_front.html", user, booru=booru, digits=boorus.digits(db, booru),
-                  follow=boorus.following(db, user, booru))
+    return render(request, "booru_front.html", user, booru=booru, digits=boorus.digits(db, booru))
 
 
 @router.get("/b/{handle}/posts")
