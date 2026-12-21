@@ -1,11 +1,10 @@
 # Fedibooru design
 
-Status: 2026-12-22. Stage 1 (section 8) is built, with the differences listed in section 10. Of stage 2, aliases and
-implications, pools, parent and child posts, video, and uploading and tagging many at once are built. Of stage 3, the
-Shimmie2 import, a Danbooru-style API (under each booru's address), tag wiki pages and custom styles are built.
-Also built: related tags, random posts, Atom feeds, statistics, up and down votes, and flags (asking in the open, with
-a reason, for a post to be removed). It hasn't run on a public
-server, and hasn't met a real Mastodon yet. The flagship server will be [fedibooru.net](https://fedibooru.net). (Decided)
+Status: 2026-12-22. Stage 1 (section 8) is built, with the differences listed in section 10. Stages 2 and 3 are built
+except for what section 8 marks **not built yet**. Beyond the stages, these are built too: related tags, random posts,
+Atom feeds, statistics, up and down votes, flags (asking in the open, with a reason, for a post to be removed), the
+moderation tools in section 6, people's own pages, and direct messages (section 3). The flagship server,
+[fedibooru.net](https://fedibooru.net), is running. (Decided) How Lemmy and Fedibbs show a post hasn't been tried.
 
 Fedibooru is an image board server of the "booru" kind, where pictures are found by their tags. It federates over
 ActivityPub, as [Fedibbs](https://fedibbs.net) does for forums and [Fediwiki](https://fediwiki.net) for wikis. A server
@@ -43,10 +42,23 @@ to it with the account they already have.
 - Who can upload: **anyone with an account**, **review newcomers** (the default), or **approved people only**.
 - Each booru has its own tags. `jaguar` can be a cat in one and a car in another.
 - The server's front page lists its boorus and can search all of them.
-- A moderator can download a whole booru, files included, and restore it elsewhere.
+- A moderator can download a whole booru, files included, and restore it elsewhere. **Not built yet.**
 
 booru.org gives each booru a subdomain. Here that would need a wildcard certificate and care with logins, so
 paths come first. Subdomains could be an option later, without changing anyone's `!name@server`.
+
+**People**
+
+- The address is `@ann@server`, and on the web `/u/ann`. Someone from elsewhere is at `/u/ann@b.org`.
+- Each person has a page of their own: a name, a few lines about them, a picture, a banner, up to four links or labelled
+  lines (such as pronouns), a colour, CSS of their own under the same rules as a booru's, up to twelve uploads shown
+  first, and their uploads and, if they choose, favourites. Someone who sees everything in their own look sees it without
+  the page's colour and CSS. Pictures, banner and links go out on their actor; those of people elsewhere are shown here.
+- **Direct messages** go between two people, here or anywhere on the fediverse: to Mastodon they're private mentions.
+  People choose who may write to them (anyone, people on this server, or nobody; someone they wrote to first may always
+  answer), can block someone without them being told, take back what they sent, and report what they get. Messages
+  aren't encrypted, and the messages page says so; admins see one only when its recipient reports it. There are hourly
+  limits, lower for new accounts, and the blocked words and links apply.
 
 ## 4. Posts and tags
 
@@ -57,7 +69,8 @@ paths come first. Subdomains could be an option later, without changing anyone's
   music-note tile.
 - Location and camera details are removed on upload: from pictures, and from the parts of MP4 and WebM files where phones
   put them.
-- The same file can't be added twice to one booru. Near-duplicates are pointed out, not refused.
+- The same file can't be added twice to one booru. Near-duplicates are pointed out, not refused. **Not built yet:**
+  only exact copies are caught.
 - Each has tags, a rating, a source address, an optional description, a score, favourites and comments.
 - Files are kept on disk under their SHA-256, so two boorus on one server can share a file. Details are in the database.
 
@@ -132,7 +145,7 @@ Hosting strangers' pictures is the riskiest part of this project, so these are i
 - Anyone can report a post, without an account. Reports go to the booru's moderators **and** the server's admins.
 - Removing a post deletes its file and thumbnails, asks other servers to do the same, and can ban the file's hash so
   that it can't come back.
-- Admins can block other servers, or take their posts without thumbnails.
+- Admins can block other servers, or take their posts without thumbnails (**not built yet**).
 - Each person and booru has a storage limit.
 - Moderators can ban people, lock a post's tags, and approve held uploads. An uploader's first few are held.
 - There's a contact address for takedowns on every page.
@@ -154,6 +167,8 @@ Hosting strangers' pictures is the riskiest part of this project, so these are i
 - Each booru can set rules for uploads (smallest size, fewest tags, a source), hide a post once enough people flag it
   until a moderator decides (flags from new accounts don't count), and block servers from taking part in it.
   Moderators can keep private notes about people, each booru its own and the admins theirs.
+- A direct message reported by its recipient goes to the admins' list of reported messages, and, if the recipient asks,
+  to the sender's server without their name. Admins can't read any other message.
 
 An admin of a public server should look up the duties in their own country, such as registering for takedown
 notices, age checks, and reporting illegal material. Matching against databases of known illegal pictures, such as
@@ -183,22 +198,29 @@ PhotoDNA, is left out for now: it needs an agreement with whoever runs them, and
 Done when two real servers pass an automated test in which someone on one follows a booru on the other, uploads a
 picture that is held and approved, changes its tags, comments, and sees it removed everywhere by a moderator.
 
+Built.
+
 **Stage 2: what booru regulars expect**
 
-1. Aliases and implications
-2. Pools (ordered sets, such as comics), and parent and child posts
-3. Notes: translations placed on a part of the picture
-4. Video
-5. Near-duplicate detection
-6. Uploading many at once, and changing the tags of many at once
+1. Aliases and implications. Built.
+2. Pools (ordered sets, such as comics), and parent and child posts. Built.
+3. Notes: translations placed on a part of the picture. **Not built yet.**
+4. Video. Built, and sound.
+5. Near-duplicate detection. **Not built yet.**
+6. Uploading many at once, and changing the tags of many at once. Built.
 
 **Stage 3: opening up**
 
-1. Download and restore a booru, with an admin's approval
-2. Import from Shimmie2 and other boorus
-3. A Danbooru-style API, so that existing booru apps and uploaders work
-4. Wiki pages for tags
-5. Custom styles and, perhaps, subdomains
+1. Download and restore a booru, with an admin's approval. **Not built yet.**
+2. Import from Shimmie2 and other boorus. Built for Shimmie2.
+3. A Danbooru-style API, so that existing booru apps and uploaders work. Built, under each booru's address.
+4. Wiki pages for tags. Built.
+5. Custom styles and, perhaps, subdomains. Styles are built, for boorus and for people's pages; subdomains aren't.
+
+**Later**
+
+1. Matching uploads against databases of known illegal pictures, such as PhotoDNA (section 6). Set aside. (Decided)
+2. Taking a server's posts without their thumbnails (section 10).
 
 ## 9. Open questions
 
@@ -215,4 +237,3 @@ picture that is held and approved, changes its tags, comments, and sees it remov
   [PROTOCOL.md](PROTOCOL.md), section 4.
 - A booru can also limit comments to people on Fedibooru servers.
 - Not built yet: taking a server's posts without their thumbnails. **It belongs before a public launch.**
-- How Lemmy and Fedibbs show a post hasn't been tried.
