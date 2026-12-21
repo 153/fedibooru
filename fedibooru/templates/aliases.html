@@ -10,7 +10,7 @@
   <label>becomes <input name="second" data-tags="list" data-booru="{{ booru.handle }}" autocapitalize="off" spellcheck="false" required></label>
   <button>Add</button></form>{% endif %}
 {% if aliases %}<div class="scroll"><table><tr><th>Old name</th><th>Becomes</th><th>Made</th>{% if moderates %}<th></th>{% endif %}</tr>
-{% for a in aliases %}<tr><td>{{ a.old_name|words }}</td><td><a href="{{ link_to(booru.path, q=a.new_name) }}">{{ a.new_name|words }}</a></td>
+{% for a in aliases %}<tr><td>{{ a.old_name|words }}</td><td><a href="{{ link_to(booru.catalog, q=a.new_name) }}">{{ a.new_name|words }}</a></td>
   <td class="meta">{% if a.user %}{{ person(a.user) }}, {% endif %}{{ when(a.created_at) }}</td>
   {% if moderates %}<td><form method="post" class="inline">{{ token(csrf) }}<input type="hidden" name="rule" value="{{ a.id }}"><button class="small plain" name="action" value="unalias">Take away</button></form></td>{% endif %}</tr>{% endfor %}
 </table></div>{% else %}<p class="empty">None yet.</p>{% endif %}
@@ -21,7 +21,7 @@
   <label>also gets <input name="second" data-tags="list" data-booru="{{ booru.handle }}" autocapitalize="off" spellcheck="false" required></label>
   <button>Add</button></form>{% endif %}
 {% if implications %}<div class="scroll"><table><tr><th>A post with</th><th>Also gets</th><th>Made</th>{% if moderates %}<th></th>{% endif %}</tr>
-{% for i in implications %}<tr><td><a href="{{ link_to(booru.path, q=i.name) }}">{{ i.name|words }}</a></td><td><a href="{{ link_to(booru.path, q=i.implies) }}">{{ i.implies|words }}</a></td>
+{% for i in implications %}<tr><td><a href="{{ link_to(booru.catalog, q=i.name) }}">{{ i.name|words }}</a></td><td><a href="{{ link_to(booru.catalog, q=i.implies) }}">{{ i.implies|words }}</a></td>
   <td class="meta">{% if i.user %}{{ person(i.user) }}, {% endif %}{{ when(i.created_at) }}</td>
   {% if moderates %}<td><form method="post" class="inline">{{ token(csrf) }}<input type="hidden" name="rule" value="{{ i.id }}"><button class="small plain" name="action" value="unimply">Take away</button></form></td>{% endif %}</tr>{% endfor %}
 </table></div>{% else %}<p class="empty">None yet.</p>{% endif %}

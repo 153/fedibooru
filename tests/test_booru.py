@@ -100,7 +100,7 @@ def test_every_page_opens(admin, ann, guest):
     path = ann.upload(b, "cat artist:mei", description="see >>1 and https://example.com/x.", source="https://example.com/a")
     ann.post(f"{path}/comment", text="hello <b>there</b>")
     for who in (admin, ann, guest):
-        for page in ("/", "/posts", "/posts?q=cat", "/boorus", "/about", "/help", "/log", f"/b/{b}", f"/b/{b}?q=cat", f"/b/{b}/about",
+        for page in ("/", "/posts", "/posts?q=cat", "/boorus", "/about", "/help", "/log", f"/b/{b}", f"/b/{b}/posts", f"/b/{b}?q=cat", f"/b/{b}/comments", f"/b/{b}/about",
                      f"/b/{b}/tags", f"/b/{b}/aliases", path, f"{path}?q=cat", f"{path}/history", f"{path}/report", f"/u/{ann.name}", "/static/site.js"):
             who.get(page)
     for page in ("/settings", "/sent", "/reports", "/new-booru", f"/b/{b}/upload", f"/b/{b}/settings", f"/b/{b}/review"):
@@ -220,7 +220,7 @@ def test_neighbours_and_pages(ann, guest):
         ann.upload(b, "even" if i % 2 == 0 else "odd")
     html = guest.get(f"/b/{b}/5?q=odd")
     assert f'rel="prev" href="/b/{b}/7?q=odd"' in html and f'rel="next" href="/b/{b}/3?q=odd"' in html
-    assert guest.get(f"/b/{b}").count("<img") == 42 and guest.get(f"/b/{b}?page=2").count("<img") == 3
+    assert guest.get(f"/b/{b}/posts").count("<img") == 42 and guest.get(f"/b/{b}?page=2").count("<img") == 3
     assert 'aria-current="page">2<' in guest.get(f"/b/{b}?page=2")
 
 
@@ -300,7 +300,7 @@ def test_ratings(ann, bob, guest):
     assert bob.post("/settings/view", rating="explicit").status_code == 400            # without saying they're an adult
     bob.wants("explicit")
     bob.get(path)
-    assert path not in guest.get(f"/b/{b}")
+    assert path not in guest.get(f"/b/{b}/posts")
     safe = ann.booru(rating="safe")
     ann.upload(safe, rating="explicit", status=403)
     reviewed = ann.booru(policy="review")
@@ -410,7 +410,7 @@ def test_bulk_tags(ann, bob):
     for n in range(4):
         ann.upload(b, "cat" if n < 3 else "dog")
     ann.post(f"/b/{b}/2/lock", locked="true")
-    page = f"/b/{b}"
+    page = f"/b/{b}/posts"
     assert 'class="pick"' in bob.get(page) and "Every post in this booru" not in bob.get(page)
     r = bob.post(f"/b/{b}/bulk-tags", page=page, changes="red artist:mei -cat", post=["1", "2", "3", "99"])
     assert r.status_code == 303
@@ -430,7 +430,7 @@ def test_bulk_tags(ann, bob):
     assert "seen" in history
     closed = ann.booru(policy="review")
     ann.upload(closed, "cat")
-    assert 'class="pick"' not in bob.get(f"/b/{closed}")
+    assert 'class="pick"' not in bob.get(f"/b/{closed}/posts")
     bob.post(f"/b/{closed}/bulk-tags", page=page, changes="x", post=["1"])
     assert "wait for a moderator" in bob.get(f"/b/{closed}")
 
@@ -517,7 +517,7 @@ def test_sound_and_video(ann, tmp_path, monkeypatch):
     assert "<video src=" in page and "64 × 48" in page
     page = ann.get(f"/b/{b}/{got['mp3'].number}")
     assert "<audio src=" in page and "× 0" not in page
-    assert 'class="rated-safe video"' in ann.get(f"/b/{b}")
+    assert 'class="rated-safe video"' in ann.get(f"/b/{b}/posts")
     r = ann.c.get(f"/file/{got['webm'].sha256}.webm")
     assert r.headers["content-type"] == "video/webm" and r.headers["x-content-type-options"] == "nosniff"
     assert "media-src" in r.headers["content-security-policy"] or "media-src" in ann.c.get("/").headers["content-security-policy"]
@@ -624,3 +624,22 @@ def test_aliases_and_implications(ann, bob, guest):
     assert "Taken away" in rule(ann, "unalias", rule=alias.id) and found(b, "kitty") == [] and found(b, "cat")
     log = ann.get("/log").replace("&#39;", "'")
     assert "made “kitty” an alias for “cat”, changing 1 post" in log and "took away the alias" in log
+
+
+def test_front_page_and_recent_comments(ann, bob, guest):
+    b = ann.booru()
+    safe = ann.upload(b, "cat")
+    rude = ann.upload(b, "dog", rating="explicit")
+    front = guest.get(f"/b/{b}")
+    assert 'class="front"' in front and '<header class="site' not in front
+    assert f'<form class="front-search" action="/b/{b}/posts"' in front and 'aria-label="2 posts"' in front
+    assert f'href="/b/{b}/comments"' in front and "Log in" in front
+    assert f'href="/u/{bob.name}"' in bob.get(f"/b/{b}") and f'href="/b/{b}/review"' in ann.get(f"/b/{b}")
+    assert guest.get(f"/b/{b}?q=cat").count('title="Post ') == 1 == guest.get(f"/b/{b}/posts?q=cat").count('title="Post ')
+    assert f'action="/b/{b}/posts"' in guest.get(f"/b/{b}/tags")           # the header search goes to the catalog
+    bob.post(f"{safe}/comment", page=safe, text="Lovely cat")
+    bob.post(f"{rude}/comment", page=rude, text="Rude dog")
+    seen = guest.get(f"/b/{b}/comments")
+    assert "Lovely cat" in seen and "Rude dog" not in seen                   # not on posts they can't see
+    ann.wants("explicit")
+    assert "Rude dog" in ann.get(f"/b/{b}/comments")

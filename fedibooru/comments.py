@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import boorus, ratelimit, urls
@@ -11,6 +11,7 @@ from .models import Booru, Comment, Post, User
 from .text import clean_text
 
 MOST = 5000
+PAGE = 30
 
 
 def on(db: Session, post: Post, user: User | None) -> list[Comment]:
@@ -96,6 +97,18 @@ def remove(db: Session, user: User, comment: Comment) -> None:
         outbound.send_comment_removal(db, comment)
     db.commit()
     outbound.wake()
+
+
+def recent(db: Session, booru: Booru, user: User | None, page: int = 1) -> tuple[list[Comment], int]:
+    """The newest shown comments in a booru, on posts this person may see."""
+    from . import search
+    seen = search.build(db, search.parse(""), booru, user)
+    if seen is None:
+        return [], 0
+    query = select(Comment).where(Comment.status == "shown", Comment.post_id.in_(seen.order_by(None)))
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    rows = db.scalars(query.order_by(Comment.published_at.desc(), Comment.id.desc()).limit(PAGE).offset(PAGE * (page - 1)))
+    return list(rows), total
 
 
 def waiting(db: Session, booru: Booru) -> list[Comment]:

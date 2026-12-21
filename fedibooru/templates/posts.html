@@ -2,7 +2,7 @@
 {% block title %}{{ q ~ ' - ' if q }}{{ booru.title if booru else settings.name }}{% endblock %}
 {% block main %} class="sided"{% endblock %}
 {% block content %}
-{% set path = booru.path if booru else '/posts' %}
+{% set path = booru.catalog if booru else '/posts' %}
 <aside>
   {% if booru %}
   {% if booru.description %}<p>{{ booru.description }}</p>{% endif %}
@@ -13,9 +13,6 @@
   {{ tag_side(side, path, q) }}
 </aside>
 <div>
-  {% if booru and not q and page == 1 and booru.post_count %}<p class="counter" role="img" aria-label="{{ many(booru.post_count, 'post', 'posts') }}">
-    {%- for d in '{:d}'.format(booru.post_count) %}{% if digits %}<img src="/counter/{{ digits[d|int] }}" alt="">{% else %}<span>{{ d }}</span>{% endif %}{% endfor -%}
-  </p>{% endif %}
   <p class="meta results">{% if total > 10000 %}More than 10,000 posts{% else %}{{ many(total, 'post', 'posts') }}{% endif %}{% if q %} for <strong>{{ q }}</strong>{% endif %}
     {% if user is none or user.show_rating == 'safe' %}{% if settings.max_rating != 'safe' %}, showing safe ones only{% endif %}{% endif %}</p>
   {% if bulk and posts %}<details class="panel bulk"><summary>Change tags on several posts</summary>

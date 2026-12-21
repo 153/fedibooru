@@ -220,20 +220,39 @@ def new_booru(request: Request, name: str = Form(""), title: str = Form(""), des
 
 
 @router.get("/b/{handle}")
-def booru_page(request: Request, handle: str, q: str = "", page: int = 1, user: User | None = Depends(current_user),
-               db: Session = Depends(get_db)):
+def booru_page(request: Request, handle: str, q: str | None = None, page: int | None = None,
+               user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    """The front page: the booru's name, a search box and the post counter. Old links with a search still work."""
     if wants_activitypub(request.headers.get("accept")):
         booru = db.scalar(select(Booru).where(Booru.local, Booru.name == handle.lower()))
         if booru is None:
             raise HTTPException(404, "There's no such booru here")
         return tombstone(booru.ap_id) if booru.deleted else ap(serialize.booru_actor(booru))
+    if q is not None or page is not None:
+        return catalog(request, handle, q or "", page or 1, user, db)
+    booru = booru_at(request, db, user, handle)
+    return render(request, "booru_front.html", user, booru=booru, digits=boorus.digits(db, booru),
+                  follow=boorus.following(db, user, booru))
+
+
+@router.get("/b/{handle}/posts")
+def catalog(request: Request, handle: str, q: str = "", page: int = 1, user: User | None = Depends(current_user),
+            db: Session = Depends(get_db)):
     booru = booru_at(request, db, user, handle)
     page = min(max(page, 1), 100_000)
     found, total = search.find(db, q, booru, user, page)
     return render(request, "posts.html", user, booru=booru, posts=found, total=total, page=page, q=q,
                   side=search.tags_among(db, found), follow=boorus.following(db, user, booru),
-                  moderates=boorus.moderates(db, user, booru), bulk=posts.may_bulk(db, user, booru),
-                  digits=boorus.digits(db, booru) if not q and page == 1 else None)
+                  moderates=boorus.moderates(db, user, booru), bulk=posts.may_bulk(db, user, booru))
+
+
+@router.get("/b/{handle}/comments")
+def booru_comments(request: Request, handle: str, page: int = 1, user: User | None = Depends(current_user),
+                   db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    page = min(max(page, 1), 10_000)
+    rows, total = comments.recent(db, booru, user, page)
+    return render(request, "booru_comments.html", user, booru=booru, rows=rows, total=total, page=page, size=comments.PAGE)
 
 
 @router.post("/b/{handle}/bulk-tags", dependencies=FORM)
@@ -245,14 +264,14 @@ def bulk_tags(request: Request, handle: str, changes: str = Form(""), post: list
     except ServiceError as e:
         db.rollback()
         flash(request, e.message, "bad")
-        return go(link_to(booru.path, q=q, page=page))
+        return go(link_to(booru.catalog, q=q, page=page))
     said = [f"Changed {changed} {'post' if changed == 1 else 'posts'}."]
     if same:
         said.append(f"{same} already had {'it' if same == 1 else 'them'} that way.")
     if problems:
         said.append(f"{len(problems)} couldn't be changed: " + "; ".join(problems[:5]) + (" …" if len(problems) > 5 else ""))
     flash(request, " ".join(said), "bad" if problems else "info")
-    return go(link_to(booru.path, q=q, page=page))
+    return go(link_to(booru.catalog, q=q, page=page))
 
 
 @router.get("/b/{handle}/about")

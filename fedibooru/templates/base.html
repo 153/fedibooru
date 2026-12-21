@@ -13,7 +13,7 @@
 <a class="skip" href="#content">Skip to the page</a>
 {#- Inside a booru, the booru is the site: its name and links take the header, and the server steps back to a small
     link and to the account menu. -#}
-<header class="site{{ ' in-booru' if booru }}">
+{% block header %}<header class="site{{ ' in-booru' if booru }}">
   {% if booru %}
   <div class="brands">
     <a href="{{ booru.path }}" tabindex="-1" aria-hidden="true">{% if booru.logo_src %}<img class="logo" src="{{ booru.logo_src }}" alt="">{% else %}<span class="logo letter">{{ booru.title[0]|upper }}</span>{% endif %}</a>
@@ -21,14 +21,15 @@
       <span class="server">{% if not booru.local %}{{ booru.domain }}, seen {% endif %}on <a href="/">{{ settings.name }}</a></span></div>
   </div>
   {% else %}<a class="brand" href="/">{{ settings.name }}</a>{% endif %}
-  <form class="find" action="{{ booru.path if booru else '/posts' }}" method="get" role="search">
+  <form class="find" action="{{ booru.catalog if booru else '/posts' }}" method="get" role="search">
     <input type="search" name="q" value="{{ q or '' }}" data-tags="search" data-booru="{{ booru.handle if booru else '' }}" autocomplete="off" autocapitalize="off" spellcheck="false"
       placeholder="{{ 'Search ' ~ booru.title if booru else 'Search all boorus by tag' }}" aria-label="{{ 'Search ' ~ booru.title if booru else 'Search all boorus by tag' }}">
     <button>Search</button>
   </form>
   <nav aria-label="{{ booru.title if booru else 'Site' }}">
     {% if booru %}
-      <a href="{{ booru.path }}">Posts</a>
+      <a href="{{ booru.catalog }}">Posts</a>
+      <a href="{{ booru.path }}/comments">Comments</a>
       <a href="{{ booru.path }}/tags">Tags</a>
       <a href="{{ booru.path }}/about">About</a>
       {% if moderates %}<a href="{{ booru.path }}/review">Review</a><a href="{{ booru.path }}/settings">Settings</a>{% endif %}
@@ -54,7 +55,7 @@
       {% if settings.open_signups %}<a class="{{ 'plain' if booru else 'button' }}" href="/register">Sign up</a>{% endif %}
     {% endif %}
   </nav>
-</header>
+</header>{% endblock %}
 <main id="content"{% block main %}{% endblock %}>
   {% for kind, message in flashes %}<p class="flash {{ kind }}" role="status">{{ message }}</p>{% endfor %}
   {% block content %}{% endblock %}

@@ -269,7 +269,7 @@ def test_older_posts_are_copied(servers, ann, bob):
     bob.get(f"/b/{big}")
     bob.follow(big)
     wait_for(lambda: len(b.sql("SELECT p.id FROM posts p JOIN boorus b ON b.id=p.booru_id WHERE b.name='big'")) == 55, "all 55 posts")
-    assert [int(n) for n in re.findall(rf'title="Post (\d+)', bob.get(f"/b/{big}"))][:3] == [55, 54, 53]
+    assert [int(n) for n in re.findall(rf'title="Post (\d+)', bob.get(f"/b/{big}/posts"))][:3] == [55, 54, 53]
 
 
 def test_ratings_stop_at_the_border(servers, ann, bob, eve):

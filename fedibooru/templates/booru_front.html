@@ -1,0 +1,33 @@
+{% extends "base.html" %}{% from "macros.html" import token %}
+{#- A booru's front page, as on the old boorus: its name, its links, a big search box and the post counter. The usual
+    header would only repeat them. -#}
+{% block title %}{{ booru.title }}{% endblock %}
+{% block header %}{% endblock %}
+{% block main %} class="front"{% endblock %}
+{% block content %}
+<h1 class="front-title">{% if booru.logo_src %}<img class="logo" src="{{ booru.logo_src }}" alt=""> {% endif %}<a href="{{ booru.catalog }}">{{ booru.title }}</a></h1>
+{% if booru.description %}<p class="front-about">{{ booru.description }}</p>{% endif %}
+<nav class="front-links" aria-label="{{ booru.title }}">
+  <a href="{{ booru.catalog }}">Posts</a>
+  <a href="{{ booru.path }}/comments">Comments</a>
+  <a href="{{ booru.path }}/tags">Tags</a>
+  <a href="{{ booru.path }}/about">About</a>
+  <a href="{{ booru.path }}/upload">Upload</a>
+  {% if moderates %}<a href="{{ booru.path }}/review">Review</a><a href="{{ booru.path }}/settings">Settings</a>{% endif %}
+  {% if user %}<a href="/u/{{ user.username }}">{{ user.username }}</a>{% if duties %} <a href="/reports">Queue <span class="count">{{ duties }}</span></a>{% endif %}
+  {% else %}<a href="/login?next={{ here|urlencode }}">Log in</a>{% if settings.open_signups %}<a href="/register">Sign up</a>{% endif %}{% endif %}
+</nav>
+<form class="front-search" action="{{ booru.catalog }}" method="get" role="search">
+  <input type="search" name="q" data-tags="search" data-booru="{{ booru.handle }}" autocomplete="off" autocapitalize="off" spellcheck="false"
+    placeholder="Tags to search for" aria-label="Search {{ booru.title }}" autofocus>
+  <button>Search</button>
+</form>
+<p class="front-help"><a href="/help">How searching works</a></p>
+{% if booru.post_count %}<p class="counter" role="img" aria-label="{{ many(booru.post_count, 'post', 'posts') }}">
+  {%- for d in '{:d}'.format(booru.post_count) %}{% if digits %}<img src="/counter/{{ digits[d|int] }}" alt="">{% else %}<span>{{ d }}</span>{% endif %}{% endfor -%}
+</p>{% else %}<p class="empty">No posts yet. <a href="{{ booru.path }}/upload">Add the first picture.</a></p>{% endif %}
+{% if user %}<form method="post" action="{{ booru.path }}/follow" class="front-follow">{{ token(csrf) }}
+  {% if follow %}<button class="plain" name="action" value="unfollow">{{ 'Following' if follow.accepted else 'Asked to follow' }} (stop)</button>
+  {% else %}<button class="plain" name="action" value="follow">Follow</button>{% endif %}</form>{% endif %}
+<p class="front-server">{% if not booru.local %}{{ booru.domain }}, seen {% endif %}on <a href="/">{{ settings.name }}</a></p>
+{% endblock %}

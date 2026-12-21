@@ -22,7 +22,7 @@
   {% for w in waiting %}<p class="flash">Your changes are on their way to {{ booru.domain }}.</p>{% endfor %}
   {% if q or newer or older %}<nav class="beside" aria-label="Other posts">
     {% if newer %}<a rel="prev" href="{{ link_to(newer.path, q=q) }}">Newer</a>{% else %}<span>Newer</span>{% endif %}
-    <a href="{{ link_to(booru.path, q=q) }}">{{ 'Back to “' ~ q ~ '”' if q else 'All posts' }}</a>
+    <a href="{{ link_to(booru.catalog, q=q) }}">{{ 'Back to “' ~ q ~ '”' if q else 'All posts' }}</a>
     {% if older %}<a rel="next" href="{{ link_to(older.path, q=q) }}">Older</a>{% else %}<span>Older</span>{% endif %}</nav>{% endif %}
   {% if post.kind == 'video' %}<div class="picture"><video src="{{ post.file_src }}" controls loop preload="metadata" poster="{{ post.thumb_src }}"{% if post.width %} width="{{ post.width }}" height="{{ post.height }}"{% endif %} aria-label="{{ alt }}"></video></div>
   {% elif post.kind == 'sound' %}<div class="picture sound"><img src="{{ post.thumb_src }}" alt="" width="150" height="150"><audio src="{{ post.file_src }}" controls preload="metadata" aria-label="{{ alt }}"></audio></div>

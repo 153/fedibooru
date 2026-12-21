@@ -148,3 +148,20 @@ button.small { padding: .15rem .55rem; font-size: .9rem; }
   input, textarea, select { font-size: 16px !important; }
   .chosen li { grid-template-columns: 4rem 1fr; } .chosen img, .chosen video, .chosen .sound-tile { width: 4rem; height: 4rem; } .chosen li > button { grid-column: 2; justify-self: start; }
 }
+
+/* A booru's front page */
+main.front { max-width: 46rem; margin: 0 auto; padding-top: 12vh; text-align: center; }
+.front-title { font-size: clamp(2.2rem, 7vw, 3.6rem); margin: 0 0 .4rem; line-height: 1.1; }
+.front-title a { color: inherit; text-decoration: none; } .front-title a:hover { text-decoration: underline; }
+.front-title .logo { height: 1em; width: auto; vertical-align: -.12em; border-radius: 6px; }
+.front-about { color: var(--faint); margin: 0 0 1rem; }
+.front-links { display: flex; flex-wrap: wrap; justify-content: center; gap: .3rem 1.1rem; margin: 0 0 1.4rem; font-size: 1.05rem; }
+.front-search { display: flex; gap: .5rem; max-width: 36rem; margin: 0 auto .3rem; }
+.front-search input { flex: 1; min-width: 0; font-size: 1.2rem; padding: .6rem .8rem; }
+.front-search button { font-size: 1.1rem; padding-inline: 1.2rem; }
+.front-help { font-size: .85rem; margin: 0 0 2rem; } .front-help a { color: var(--faint); }
+main.front .counter { margin-bottom: 1.5rem; }
+.front-follow { margin: 0 0 .5rem; } .front-server { font-size: .85rem; color: var(--faint); } .front-server a { color: inherit; }
+.comment.recent { display: flex; gap: .9rem; align-items: flex-start; }
+.comment.recent .thumb { flex: none; } .comment.recent .thumb img { display: block; width: 90px; height: 90px; object-fit: contain; background: var(--sheet); border-radius: 4px; }
+.comment.recent > div { min-width: 0; }

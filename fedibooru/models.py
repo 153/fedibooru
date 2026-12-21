@@ -98,6 +98,11 @@ class Booru(Base):
         return f"/b/{self.handle}"
 
     @property
+    def catalog(self) -> str:
+        """Its posts, and where searches go. The booru's own address is its front page."""
+        return f"/b/{self.handle}/posts"
+
+    @property
     def logo_src(self) -> str | None:
         return f"/logo/{self.logo}" if self.local and self.logo else self.logo
 
