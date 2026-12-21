@@ -27,6 +27,9 @@ def main(argv: list[str] | None = None) -> None:
                          help="give OLD's posts and comments to the account NEW here. Can be repeated")
     shimmie.add_argument("--unrated", choices=RATINGS, default="", help="the rating for posts without one. Otherwise they're skipped")
     shimmie.add_argument("--check", action="store_true", help="only say what would happen")
+    commands.add_parser("look-alikes", help="fingerprint pictures that have none yet, and find those that look alike",
+                        description="New uploads are done as they come. Run this once after upgrading, and after an import.") \
+        .add_argument("booru", nargs="?", help="only this booru (its short name). Otherwise every booru here")
     args = parser.parse_args(argv)
 
     if args.command == "serve":
@@ -45,6 +48,8 @@ def main(argv: list[str] | None = None) -> None:
     init_db()
     if args.command == "import-shimmie":
         return _import_shimmie(args)
+    if args.command == "look-alikes":
+        return _look_alikes(args)
     with SessionLocal() as db:
         user = accounts.find_local(db, args.username)
         if user is None or user.deleted or user.is_bot:
@@ -122,3 +127,21 @@ def _import_shimmie(args) -> None:
             print(f"The export itself left out {n} {why}.")
     if not r.complete:
         sys.exit("THE FILE ISN'T COMPLETE. Export or copy it again, then run this again: it adds what's missing.")
+
+
+def _look_alikes(args) -> None:
+    from sqlalchemy import select
+    from . import alike
+    from .db import SessionLocal
+    from .models import Booru
+    with SessionLocal() as db:
+        query = select(Booru).where(Booru.local, Booru.deleted.is_(False)).order_by(Booru.name)
+        if args.booru:
+            query = query.where(Booru.name == args.booru.lower().lstrip("!"))
+        found = db.scalars(query).all()
+        if not found:
+            sys.exit(f"There's no booru called {args.booru} here." if args.booru else "There are no boorus here yet.")
+        for booru in found:
+            print(f"!{booru.name}…")
+            done, pairs = alike.catch_up(db, booru)
+            print(f"  {done} fingerprinted, {pairs} {'pair' if pairs == 1 else 'pairs'} that look alike.")

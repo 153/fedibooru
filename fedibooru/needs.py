@@ -19,11 +19,12 @@ class Waiting:
     pictures: int = 0
     comments: int = 0
     flags: int = 0
+    alike: int = 0                   # pairs of pictures that look very alike
     first: list[Post] = field(default_factory=list)
 
     @property
     def total(self) -> int:
-        return self.pictures + self.comments + self.flags
+        return self.pictures + self.comments + self.flags + self.alike
 
 
 @dataclass
@@ -59,10 +60,13 @@ def count(db: Session, user: User) -> int:
     held = db.scalar(select(func.count()).select_from(Post).where(Post.status == "held", Post.booru_id.in_(mine))) or 0
     held += db.scalar(select(func.count()).select_from(Comment).join(Post, Comment.post_id == Post.id)
                       .where(Comment.status == "held", Post.booru_id.in_(mine))) or 0
-    return held + len(reports.waiting(db, user)) + len(flags.waiting(db, mine)) + sum(_admin_counts(db, user))
+    from . import alike
+    pairs = sum(alike.count(db, mine).values())
+    return held + len(reports.waiting(db, user)) + len(flags.waiting(db, mine)) + pairs + sum(_admin_counts(db, user))
 
 
 def of(db: Session, user: User) -> Needs:
+    from . import alike
     busy, quiet = [], []
     for booru in db.scalars(select(Booru).where(Booru.id.in_(boorus_of(user))).order_by(Booru.title)):
         held = select(Post).where(Post.booru_id == booru.id, Post.status == "held")
@@ -71,6 +75,7 @@ def of(db: Session, user: User) -> Needs:
                     comments=db.scalar(select(func.count()).select_from(Comment).join(Post, Comment.post_id == Post.id)
                                        .where(Post.booru_id == booru.id, Comment.status == "held")) or 0,
                     flags=len(flags.waiting(db, [booru.id])),
+                    alike=alike.count(db, [booru.id]).get(booru.id, 0),
                     first=list(db.scalars(held.order_by(Post.id).limit(SHOWN))))
         (busy if w.total else quiet).append(w if w.total else booru)
     claims, messages = _admin_counts(db, user)

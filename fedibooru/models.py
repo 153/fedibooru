@@ -237,6 +237,7 @@ class Post(Base):
     tags_locked: Mapped[bool] = mapped_column(default=False)
     hidden: Mapped[bool] = mapped_column(default=False, server_default="0")   # by flags, until a moderator looks
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("posts.id"), index=True)   # another post in the booru
+    look: Mapped[int | None]          # what the picture looks like, as 64 bits; close numbers, alike pictures. See alike.py
     score: Mapped[int] = mapped_column(default=0)                  # up votes less down votes
     up_votes: Mapped[int] = mapped_column(default=0, server_default="0")
     down_votes: Mapped[int] = mapped_column(default=0, server_default="0")
@@ -668,3 +669,17 @@ class Notice(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     read_at: Mapped[datetime | None]
     booru: Mapped[Booru | None] = relationship()
+
+
+class LookAlike(Base):
+    """Two posts in a booru whose pictures look alike: copies, or nearly. `a` is the older."""
+    __tablename__ = "look_alikes"
+    __table_args__ = (UniqueConstraint("a_id", "b_id"), Index("ix_look_alikes_booru", "booru_id", "dismissed", "distance"),
+                      Index("ix_look_alikes_b", "b_id"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booru_id: Mapped[int] = mapped_column(ForeignKey("boorus.id"))
+    a_id: Mapped[int] = mapped_column(ForeignKey("posts.id"))
+    b_id: Mapped[int] = mapped_column(ForeignKey("posts.id"))
+    distance: Mapped[int]                                          # bits that differ, of 64: 0 is the same to the eye
+    dismissed: Mapped[bool] = mapped_column(default=False)         # a moderator said they aren't copies
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)

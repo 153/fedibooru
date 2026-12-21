@@ -19,7 +19,7 @@ from .config import settings
 
 log = logging.getLogger("fedibooru")
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 
 def _aliases_and_implications(conn) -> None:
@@ -136,12 +136,19 @@ def _notices_and_reasons(conn) -> None:
     Base.metadata.tables["notices"].create(conn)
 
 
+def _look_alikes(conn) -> None:
+    from . import models  # noqa: F401
+    conn.exec_driver_sql("ALTER TABLE posts ADD COLUMN look INTEGER")
+    Base.metadata.tables["look_alikes"].create(conn)
+
+
 MIGRATIONS: dict[int, Callable] = {2: _aliases_and_implications, 3: _booru_css, 4: _people_s_looks, 5: _tag_wiki,
                                    6: _pools_parents_and_api, 7: _votes_and_flags,
                                    8: _remote_votes, 9: _booru_page_size, 10: _booru_switches,
                                    11: _filters_invites_and_bans, 12: _addresses,
                                    13: _booru_moderation, 14: _profiles_and_messages,
-                                   15: _artists, 16: _notices_and_reasons}
+                                   15: _artists, 16: _notices_and_reasons,
+                                   17: _look_alikes}
 
 
 class Base(DeclarativeBase):

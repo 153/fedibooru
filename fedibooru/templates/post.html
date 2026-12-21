@@ -55,6 +55,7 @@
     {% else %}<p class="guest-note"><a href="/login?next={{ here|urlencode }}">Log in</a>{% if settings.open_signups %} or <a href="/register">sign up</a>{% endif %} to keep favourites, vote and comment.</p>{% endif %}
     <details class="menu more"><summary aria-label="More" title="More">More…</summary><div>
       <a href="{{ post.path }}/history">Tag history</a>
+      {% if alikes %}<a href="{{ post.path }}/alike">Look-alikes ({{ alikes }})</a>{% endif %}
       <a href="{{ post.file_src }}">Open the file</a>
       {% if user and post.status == 'live' %}<form method="post" action="{{ post.path }}/showcase" class="phone-only">{{ token(csrf) }}<button class="plain">{{ 'Take off your page' if on_page else 'Show on your page' }}</button></form>{% endif %}
       {% if booru.local and post.status == 'live' %}<a href="{{ post.path }}/flag" title="Asks in the open, with a reason, for the moderators to remove it">Suggest removing it</a>{% endif %}

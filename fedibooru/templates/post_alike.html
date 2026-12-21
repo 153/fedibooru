@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Look-alikes of post {{ post.number }} - {{ booru.title }}{% endblock %}
+{% block content %}<h1>Look-alikes of <a href="{{ post.path }}">post {{ post.number }}</a></h1>
+{% if shown %}<ul class="grid">{% for p, d in shown %}<li><a href="{{ p.path }}"><img src="{{ p.thumb_src }}" alt="Post {{ p.number }}" loading="lazy"></a>
+  <span class="meta">Post {{ p.number }}, {{ words(d) }}</span></li>{% endfor %}</ul>
+{% else %}<p class="empty">No other picture here looks like this one.</p>{% endif %}
+{% if moderates %}<p><a href="{{ booru.path }}/alike">Every look-alike in {{ booru.title }}</a></p>{% endif %}
+{% endblock %}

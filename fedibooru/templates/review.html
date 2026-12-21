@@ -2,6 +2,7 @@
 {% set moderates = true %}
 {% block title %}Review - {{ booru.title }}{% endblock %}
 {% block content %}<h1>Waiting for approval</h1>
+<p class="meta"><a href="{{ booru.path }}/flags">Flags</a> · <a href="{{ booru.path }}/alike">Look-alikes</a></p>
 {% if flagged %}<p class="flash"><a href="{{ booru.path }}/flags">{{ many(flagged, 'flagged post', 'flagged posts') }}</a> {{ 'waits' if flagged == 1 else 'wait' }} for a moderator too.</p>{% endif %}
 {% if senders|length > 1 or (senders and senders[0][1] > 2) %}<h2>From whom</h2>
 <ul class="rows">{% for who, n in senders %}<li>{{ person(who) }}: {{ n }} waiting <span class="meta">({{ 'joined' if who.local else 'first seen here' }} {{ when(who.created_at) }})</span>
@@ -21,6 +22,8 @@
   <div class="about"><p>{{ person(p.uploader) }}, {{ when(p.published_at) }}, rated <strong>{{ p.rating }}</strong>{% if p.width %} · {{ p.width }} × {{ p.height }}{% endif %}</p>
   <p>{% for t in tags_of[p.id] %}<span class="tag-{{ t.type }}">{{ t.name|words }}</span>{{ ', ' if not loop.last }}{% else %}<span class="meta">No tags</span>{% endfor %}</p>
   {% if p.source %}<p class="meta">From {{ p.source|truncate(80) }}</p>{% endif %}
+  {% if look_alikes[p.id] %}<p class="looks-like">Looks like {% for o, d in look_alikes[p.id] %}<a href="{{ o.path }}">post {{ o.number }}</a>{% if o.status == 'held' %} (waiting too){% endif %} ({{ alike_words(d) }}){{ ', ' if not loop.last }}{% endfor %}.
+    <a href="{{ booru.path }}/alike">Compare</a></p>{% endif %}
   <form method="post" action="{{ p.path }}/approve">{{ token(csrf) }}<button data-approve>Approve</button></form>
   <form method="post" action="{{ p.path }}/remove" class="turn-down">{{ token(csrf) }}<input type="hidden" name="back" value="{{ booru.path }}/review">
     <p class="meta">Turn down because:</p>

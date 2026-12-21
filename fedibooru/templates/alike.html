@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% from "macros.html" import token, person, when %}
+{% set moderates = true %}
+{% block title %}Look-alikes - {{ booru.title }}{% endblock %}
+{% block content %}<h1>Look-alikes</h1>
+<p>Pictures here that look alike: copies that aren't the same file, such as one made smaller or saved again. Choose the one to keep,
+  tick the others, and remove them or make them its children. A copy's favourites and tags go to the one you keep, and whoever sent it is told.</p>
+<form method="get" class="inline-form"><label>Show pictures that are <select name="near">
+  {% for key, says in (('same', 'the same to the eye'), ('very', 'very close'), ('close', 'close')) %}<option value="{{ key }}"{% if key == near %} selected{% endif %}>{{ says }}</option>{% endfor %}
+</select></label><button>Show</button></form>
+{% for g in groups %}<form method="post" class="alike-group">{{ token(csrf) }}<input type="hidden" name="near" value="{{ near }}">
+  <p class="meta">{{ g.posts|length }} pictures, {{ words(g.closest) }}</p>
+  <ul class="alike-list">{% for p in g.posts %}<li><input type="hidden" name="group" value="{{ p.number }}">
+    <a href="{{ p.path }}"><img src="{{ p.thumb_src }}" alt="Post {{ p.number }}" loading="lazy"></a>
+    <p><a href="{{ p.path }}">Post {{ p.number }}</a>{% if p.status == 'held' %} <span class="meta">waiting</span>{% endif %}</p>
+    <p class="meta">{% if p.width %}{{ p.width }} × {{ p.height }}, {% endif %}{{ p.size|size }}, {{ p.ext|upper }}<br>
+      {{ when(p.published_at) }} by {{ person(p.uploader) if p.uploader else 'nobody here' }}<br>
+      {{ many(p.fav_count, 'favourite', 'favourites') }}, score {{ p.score }}, {{ many(tag_counts.get(p.id, 0), 'tag', 'tags') }}</p>
+    <label class="check"><input type="radio" name="keep" value="{{ p.number }}"{% if p.number == g.best %} checked{% endif %}> Keep this one</label>
+    <label class="check"><input type="checkbox" name="post" value="{{ p.number }}"> Tick</label></li>{% endfor %}</ul>
+  <p class="actions"><button class="danger" name="action" value="remove">Remove the ticked ones</button>
+    <button class="plain" name="action" value="children">Make them children of the one kept</button>
+    <button class="plain" name="action" value="dismiss">They aren't copies</button></p>
+</form>{% else %}<p class="empty">No pictures here look {{ 'the same' if near == 'same' else 'alike' }}{{ ', at this closeness' if near != 'close' }}.</p>{% endfor %}
+{% if more %}<p class="meta">And {{ many(more, 'group', 'groups') }} more. Deal with these first.</p>{% endif %}
+<p class="hint">Pictures that came before an upgrade, or from an import, are only compared once the server's admin runs <code>fedibooru look-alikes</code>.</p>
+{% endblock %}

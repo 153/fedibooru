@@ -140,6 +140,8 @@ def add(db: Session, user: User, booru: Booru, picture: files.Picture, names: di
     if boorus.known(db, user, booru) and not filters.holds(db, user, booru, " ".join(names), source, description):
         _go_live(db, post)
     db.flush()
+    from . import alike
+    post.look_alikes = alike.note(db, post)          # not kept: for the uploader's answer, now
     return post
 
 

@@ -33,6 +33,9 @@ material differ by country. Only posts rated safe are allowed until an admin rai
 
 Commands: `python -m fedibooru make-admin NAME` and `python -m fedibooru reset-password NAME`.
 
+After upgrading from a version before look-alikes, run `python -m fedibooru look-alikes` once: it fingerprints the
+pictures already posted, so moderators can find copies among them. New uploads are done as they come.
+
 ## Move from Shimmie2
 
 1. Copy [tools/shimmie-export.php](tools/shimmie-export.php) into your old Shimmie's main folder and run it there. It only
@@ -45,6 +48,7 @@ Commands: `python -m fedibooru make-admin NAME` and `python -m fedibooru reset-p
    ```
 
    Run it again without `--check` to do it. The site can stay open meanwhile.
+   Then run `python -m fedibooru look-alikes BOORU` to find copies among what came.
 
 Pictures, tags and their types, ratings, sources, titles and dates come along. Posts keep their numbers if the booru is
 new. `--user OLD=NEW` gives someone's posts and comments to their account here, and can be repeated. Other posts go to

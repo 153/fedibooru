@@ -1673,3 +1673,73 @@ def test_needs_you_only_for_moderators(ann):
     assert 'href="/reports"' not in plain.get("/") and 'href="/reports"' not in plain.get("/help")
     ann.booru()
     assert 'href="/reports">Needs you' in ann.get("/")
+
+
+def _pattern(seed, size=(640, 480), kind="PNG"):
+    """A picture of its own, and the same picture at another size or saved another way."""
+    import random
+    from PIL import ImageDraw
+    rnd = random.Random(seed)
+    img = Image.new("RGB", (640, 480), (rnd.randrange(256), rnd.randrange(256), rnd.randrange(256)))
+    draw = ImageDraw.Draw(img)
+    for _ in range(12):
+        x, y, r = rnd.randrange(640), rnd.randrange(480), rnd.randrange(30, 160)
+        draw.ellipse([x - r, y - r, x + r, y + r], fill=(rnd.randrange(256), rnd.randrange(256), rnd.randrange(256)))
+    img = img.resize(size)
+    out = io.BytesIO()
+    img.save(out, kind, **({"quality": 70} if kind == "JPEG" else {}))
+    return out.getvalue()
+
+
+def test_look_alikes(admin, ann, bob):
+    from fedibooru import alike
+    from fedibooru.models import Favourite, LookAlike
+    b = ann.booru()
+    first = ann.upload(b, "cat", data=_pattern(1))
+    r = bob.post(f"/b/{b}/upload", tags="cat smile", rating="safe", files={"picture": ("x.png", _pattern(1, (320, 240)), "image/png")})
+    copy = r.headers["location"]
+    assert "It looks just like post 1" in bob.get(copy)
+    other = ann.upload(b, "dog", data=_pattern(2))
+    page = ann.get(f"/b/{b}/alike")
+    assert page.count('class="alike-group"') == 1 and "the same picture" in page and 'value="1" checked' in page   # the bigger one
+    assert bob.c.get(f"/b/{b}/alike").status_code == 403
+    assert "Look-alikes (1)" in bob.get(first) and "Look-alikes" not in bob.get(other)
+    assert f'href="{copy}"' in bob.get(f"{first}/alike")
+    assert "1 pair of pictures looks very alike" in ann.get("/reports")
+    ann.post(f"{first}/favourite", page=first, action="add")
+    bob.post(f"{copy}/favourite", page=copy, action="add")
+    ann.post(f"/b/{b}/alike", page=f"/b/{b}/alike", action="remove", keep=1, post=[2], group=[1, 2])
+    kept, copied = load(first)[0], load(copy)[0]
+    assert copied.status == "removed" and kept.fav_count == 2 and "smile" in found_tags(first)
+    assert "removed your post 2." in bob.get("/messages") and "A copy of post 1." in bob.get("/messages")
+    assert 'class="alike-group"' not in ann.get(f"/b/{b}/alike") and "look very alike" not in ann.get("/reports")
+    with SessionLocal() as db:
+        assert db.scalar(select(func_count()).select_from(Favourite).where(Favourite.post_id == kept.id)) == 2
+    # Not copies, then children.
+    c1, c2 = ann.upload(b, "bird", data=_pattern(3)), ann.upload(b, "bird", data=_pattern(3, (600, 450), "JPEG"))
+    assert "Post 4" in ann.get(f"/b/{b}/alike") and "Post 5" in ann.get(f"/b/{b}/alike")     # a JPEG of it, smaller
+    ann.post(f"/b/{b}/alike", page=f"/b/{b}/alike", action="dismiss", group=[4, 5])
+    assert 'class="alike-group"' not in ann.get(f"/b/{b}/alike")
+    p1, p2 = ann.upload(b, "fish", data=_pattern(4)), ann.upload(b, "fish", data=_pattern(4, (500, 375)))
+    ann.post(f"/b/{b}/alike", page=f"/b/{b}/alike", action="children", keep=6, post=[7], group=[6, 7])
+    assert load(p2)[0].parent_id == load(p1)[0].id and 'class="alike-group"' not in ann.get(f"/b/{b}/alike")
+    # Pictures from before: fingerprinted and compared when the admin catches up.
+    with SessionLocal() as db:
+        booru = db.scalar(select(Booru).where(Booru.name == b))
+        db.query(LookAlike).filter(LookAlike.booru_id == booru.id).delete()
+        db.query(Post).filter(Post.booru_id == booru.id).update({"look": None})
+        db.commit()
+        done, pairs = alike.catch_up(db, booru, say=lambda _: None)
+        assert done == 6 and pairs == 2                      # 4 and 5, 6 and 7; the copy that went isn't counted
+        assert alike.distance(alike._signed((1 << 64) - 1), 0) == 64
+
+
+def found_tags(path):
+    post, _ = load(path)
+    with SessionLocal() as db:
+        return tags.names_of(db, db.get(Post, post.id))
+
+
+def func_count():
+    from sqlalchemy import func
+    return func.count()

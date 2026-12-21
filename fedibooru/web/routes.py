@@ -600,10 +600,15 @@ def upload(request: Request, handle: str, picture: list[UploadFile] = File(...),
             results.append((one.filename or f"Picture {i + 1}", None, e.message))
             status = e.status
             continue
+        like = []
         if isinstance(made, Proposal):
             go_to, note = "/sent", f"On its way to {booru.domain}."
         else:
             go_to, note = made.path, ("A moderator looks at it before it's shown." if made.status == "held" else "")
+            from .. import alike
+            like = [(p, d) for p, d in getattr(made, "look_alikes", []) if p.status == "live" and d <= alike.VERY]
+            if like:
+                note = (note + " " if note else "") + f"It looks {'just' if like[0][1] <= alike.SAME else 'very'} like post {like[0][0].number}."
         if script and not alone:
             return JSONResponse({"go": go_to, "number": None if isinstance(made, Proposal) else made.number, "note": note})
         if len(picture) == 1:
@@ -611,6 +616,9 @@ def upload(request: Request, handle: str, picture: list[UploadFile] = File(...),
                 flash(request, f"Your picture is on its way to {booru.domain}.")
             elif made.status == "held":
                 flash(request, "Thank you! A moderator looks at newcomers' posts before they're shown.")
+            if like:
+                flash(request, f"It looks {'just' if like[0][1] <= alike.SAME else 'very'} like post {like[0][0].number}, "
+                               "which is here already. If it's a copy, you can remove yours from its page.")
             return JSONResponse({"go": go_to}) if script else go(go_to)
         results.append((one.filename or f"Picture {i + 1}", go_to, note))
         status = 200
@@ -828,8 +836,9 @@ def review_page(request: Request, handle: str, user: User = Depends(require_user
         if who is not None:
             counts.setdefault(who.id, [who, 0])[1] += 1
     from ..notices import reasons_of
+    from .. import alike
     return render(request, "review.html", user, booru=booru, posts=held, tags_of={p.id: tags.of(db, p) for p in held},
-                  reasons=reasons_of(booru),
+                  reasons=reasons_of(booru), look_alikes={p.id: alike.near(db, p, alike.VERY)[:3] for p in held}, alike_words=alike.words,
                   comments=talk, flagged=len(flags.waiting(db, [booru.id])),
                   senders=sorted((tuple(v) for v in counts.values()), key=lambda v: -v[1]),
                   note_counts=notes.counts(db, booru, counts))
@@ -862,6 +871,76 @@ def review_bulk(request: Request, handle: str, action: str = Form(""), reason: s
     return go(f"{booru.path}/review")
 
 
+@router.get("/b/{handle}/alike")
+def look_alikes(request: Request, handle: str, near: str = "very", user: User = Depends(require_user), db: Session = Depends(get_db)):
+    """Pictures in the booru that look alike, in groups, for its moderators to keep one of."""
+    from .. import alike
+    from ..models import PostTag
+    booru = moderated(request, db, user, handle)
+    near = near if near in alike.NEAR else "very"
+    found = alike.groups(db, booru, alike.NEAR[near])
+    shown = found[:GROUPS_SHOWN]
+    ids = [p.id for g in shown for p in g.posts]
+    tag_counts = dict(db.execute(select(PostTag.post_id, func.count()).where(PostTag.post_id.in_(ids)).group_by(PostTag.post_id)).all())
+    return render(request, "alike.html", user, booru=booru, groups=shown, more=len(found) - len(shown), near=near,
+                  tag_counts=tag_counts, words=alike.words)
+
+
+GROUPS_SHOWN = 40
+
+
+@router.post("/b/{handle}/alike", dependencies=FORM)
+def look_alikes_act(request: Request, handle: str, action: str = Form(""), keep: int = Form(0), post: list[int] = Form([]),
+                    group: list[int] = Form([]), near: str = Form("very"), user: User = Depends(require_user),
+                    db: Session = Depends(get_db)):
+    """`group`: every post shown together; `post`: the ticked ones; `keep`: the one that stays."""
+    from .. import alike
+    booru = moderated(request, db, user, handle)
+    back = link_to(f"{booru.path}/alike", near=near if near != "very" else None)
+    members = [p for p in (posts.get(db, booru, n) for n in group[:100]) if p is not None and p.status in alike.LIVE]
+    if action == "dismiss":
+        alike.dismiss(db, booru, [p.id for p in members])
+        flash(request, "Noted: they aren't copies. They won't be shown together again.", "done")
+        return go(back)
+    kept = next((p for p in members if p.number == keep), None)
+    if kept is None:
+        raise ServiceError("Choose the one to keep.")
+    ticked = [p for p in members if p.number in post and p.id != kept.id]
+    if not ticked:
+        flash(request, "Tick the ones to remove, or to make children of the one you keep.", "bad")
+        return go(back)
+    if action == "remove":
+        for copy in ticked:
+            alike.fold_into(db, user, kept, copy)
+            posts.remove(db, user, copy, f"A copy of post {kept.number}.", quiet=True)
+        boorus.log(db, booru, user, f"removed {many(len(ticked), 'copy', 'copies')} of post {kept.number}: "
+                   + ", ".join(str(p.number) for p in ticked))
+        db.commit()
+        flash(request, f"Removed {', '.join(f'post {p.number}' for p in ticked)}. Post {kept.number} stays, with their favourites and tags.", "done")
+    elif action == "children":
+        for child in ticked:
+            pools.set_parent(db, user, child, kept.number)
+        alike.dismiss(db, booru, [kept.id] + [p.id for p in ticked])
+        flash(request, f"{', '.join(f'Post {p.number}' for p in ticked)} {'is' if len(ticked) == 1 else 'are'} now "
+                       f"{'a child' if len(ticked) == 1 else 'children'} of post {kept.number}.", "done")
+    else:
+        raise ServiceError("Remove them, or make them children?")
+    return go(back)
+
+
+@router.get("/b/{handle}/{number:int}/alike")
+def post_look_alikes(request: Request, handle: str, number: int, user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    """The posts in this booru that look like one."""
+    from .. import alike
+    post = post_at(request, db, user, handle, number)
+    highest, moderator = search.seen_by(user), boorus.moderates(db, user, post.booru)
+    if (post.hidden and not moderator) or (post.rating not in highest and not moderator and not (user and post.uploader_id == user.id)):
+        raise ServiceError("You can't see this post.", 403)
+    shown = [(p, d) for p, d in alike.near(db, post)
+             if (p.status == "live" or moderator) and p.rating in highest and (not p.hidden or moderator)]
+    return render(request, "post_alike.html", user, booru=post.booru, post=post, shown=shown, words=alike.words)
+
+
 # ---- a post ----------------------------------------------------------------------------------------------------
 
 
@@ -887,8 +966,10 @@ def post_page(request: Request, handle: str, number: int, q: str = "", user: Use
                                                      Proposal.status == "sending"))) if user and not booru.local else []
     parent = db.get(Post, post.parent_id) if post.parent_id else None
     in_pools = [(pool, *pools.beside(db, pool, post, highest)) for pool in pools.of_post(db, post)] if booru.local else []
-    from .. import artists
-    return render(request, "post.html", user, booru=booru, post=post, tags=found, typed=tags.typed(found), q=q, newer=newer,
+    from .. import alike, artists
+    moderator = boorus.moderates(db, user, booru)
+    alikes = sum(1 for p, _ in alike.near(db, post) if (p.status == "live" or moderator) and p.rating in highest) if booru.local else 0
+    return render(request, "post.html", user, booru=booru, post=post, tags=found, typed=tags.typed(found), q=q, newer=newer, alikes=alikes,
                   by_artists=artists.by_line(db, post),
                   parent=parent if parent and parent.status == "live" and parent.rating in highest else None,
                   parent_number=parent.number if parent and parent.status != "removed" else None,

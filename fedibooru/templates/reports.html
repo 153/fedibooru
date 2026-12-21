@@ -9,6 +9,7 @@
     {% if w.pictures > w.first|length %}<li class="more"><a href="{{ w.booru.path }}/review">and {{ w.pictures - w.first|length }} more</a></li>{% endif %}</ul>{% endif %}
   {% if w.comments %}<p>{{ many(w.comments, 'comment waits', 'comments wait') }} for approval. <a href="{{ w.booru.path }}/review">Review {{ 'it' if w.comments == 1 else 'them' }}</a></p>{% endif %}
   {% if w.flags %}<p>{{ many(w.flags, 'post is', 'posts are') }} flagged for removal. <a href="{{ w.booru.path }}/flags">Decide</a></p>{% endif %}
+  {% if w.alike %}<p>{{ many(w.alike, 'pair of pictures looks', 'pairs of pictures look') }} very alike. <a href="{{ w.booru.path }}/alike">Look</a></p>{% endif %}
 </section>{% endfor %}
 {% if needs.reports %}<section class="needs"><h2>Reports</h2>
 {% for r in needs.reports %}<div class="waiting"><a href="{{ r.post.path }}">{% if r.kind == 'illegal' %}Open post {{ r.post.number }}{% else %}<img src="{{ r.post.thumb_src }}" alt="Post {{ r.post.number }}">{% endif %}</a>
