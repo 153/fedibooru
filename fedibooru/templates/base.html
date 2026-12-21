@@ -68,7 +68,7 @@
   <form method="post" action="/mode">{{ token(csrf) }}<input type="hidden" name="back" value="{{ here }}">
     <label>Colours <select name="mode">{% for m, label in (('auto', 'like my device'), ('light', 'light'), ('dark', 'dark')) %}<option value="{{ m }}"{% if m == mode %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
     <button class="small">Use</button></form>
-  <span>fedibooru {{ version }}</span>
+  <a href="https://github.com/153/fedibooru">fedibooru {{ version }}</a>
 </footer>
 </body>
 </html>
