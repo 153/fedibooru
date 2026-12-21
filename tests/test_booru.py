@@ -1564,3 +1564,16 @@ def test_what_visitors_see(ann, guest):
     assert front.index("Boorus here") < front.index("Newest pictures") and ann.get("/").index("Boorus here") < ann.get("/").index("Newest pictures")
     assert 'id="how"' in guest.get("/about") and 'href="/settings#look">Look' in ann.get("/")
     assert 'class="cards"' in guest.get("/help")
+
+
+def test_tags_page_by_kind(ann, guest):
+    b = ann.booru()
+    ann.upload(b, "artist:mei character:giko cat meta:highres")
+    def listed(path):
+        return guest.get(path).split("Aliases and implications</a></form>")[1]
+    page = listed(f"/b/{b}/tags")
+    assert page.index(">Artists") < page.index(">Characters") < page.index(">General") < page.index(">Meta") and ">Series" not in page
+    assert "<code>-</code>" in guest.get(f"/b/{b}/tags") and "<code>~</code>" in guest.get(f"/b/{b}/tags")
+    only = listed(f"/b/{b}/tags?kind=artist")
+    assert "mei" in only and "cat" not in only and "All kinds" in only and "Artist tags" in guest.get(f"/b/{b}/tags?kind=artist")
+    assert "giko" in listed(f"/b/{b}/tags?q=gik") and "cat" not in listed(f"/b/{b}/tags?q=gik")

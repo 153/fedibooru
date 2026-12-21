@@ -502,9 +502,19 @@ def booru_tags(request: Request, handle: str, q: str = "", kind: str = "", page:
         query = query.where(Tag.type == kind)
     if name := tags.clean_name(q):
         query = query.where(Tag.name.contains(name, autoescape=True))
+    if kind not in tags.TYPES:
+        # Every kind at once: each its own list, the most used first, with a link to all of that kind.
+        found = query.subquery()
+        counts = dict(db.execute(select(found.c.type, func.count()).group_by(found.c.type)).all())
+        groups = [(t, db.scalars(query.where(Tag.type == t).order_by(Tag.count.desc(), Tag.name).limit(GROUP_SIZE)).all(), counts[t])
+                  for t in tags.TYPES if counts.get(t)]
+        return render(request, "tags.html", user, booru=booru, groups=groups, q=q, kind="", group_size=GROUP_SIZE)
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = db.scalars(query.order_by(Tag.count.desc(), Tag.name).limit(size).offset(size * (page - 1))).all()
     return render(request, "tags.html", user, booru=booru, rows=rows, q=q, kind=kind, page=page, total=total, size=size)
+
+
+GROUP_SIZE = 60          # tags of each kind shown on the tags page, before "all of them"
 
 
 @router.post("/b/{handle}/follow", dependencies=FORM)
