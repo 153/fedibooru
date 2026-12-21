@@ -529,3 +529,16 @@ def test_sound_and_video(ann, tmp_path, monkeypatch):
     with SessionLocal() as db:
         last = db.scalar(select(Post).join(Booru).where(Booru.name == b).order_by(Post.id.desc()))
         assert last.ext == "mp4" and files.thumb_path(last.sha256).read_bytes() == files._tile("video")
+
+
+def test_search_by_file(ann):
+    b = ann.booru()
+    for kind in ("PNG", "GIF", "JPEG", "PNG"):
+        ann.upload(b, "cat", data=picture(kind))
+    assert found(b, "file:png") == [4, 1] and found(b, "file:.PNG") == [4, 1]
+    assert found(b, "file:jpeg") == found(b, "file:jpg") == [3]
+    assert found(b, "file:png,gif") == [4, 2, 1] and found(b, "-file:png") == [3, 2]
+    assert found(b, "file:picture cat") == [4, 3, 2, 1] and found(b, "file:video") == found(b, "file:sound") == []
+    assert found(b, "file:exe") == []
+    assert "can't be a tag" in ann.upload(b, "file:png", status=400).replace("&#39;", "'")
+    assert "file:png" in ann.get("/help")

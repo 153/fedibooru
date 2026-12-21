@@ -15,7 +15,7 @@ from .models import Booru, Post, PostTag, Tag
 TYPES = ("artist", "character", "series", "general", "meta")          # in the order they're listed
 PREFIXES = {**{t: t for t in TYPES}, "copyright": "series", "species": "general"}
 # These mean something in a search, so a tag that starts like this could never be found.
-SEARCH_WORDS = ("rating", "user", "source", "score", "width", "height", "id", "order", "fav", "date", "size")
+SEARCH_WORDS = ("rating", "user", "source", "score", "width", "height", "id", "order", "fav", "date", "size", "file")
 # What these stand for is forbidden on every booru (DESIGN.md, section 6). Nothing turns this off.
 FORBIDDEN = frozenset("loli lolicon lolita_hentai shota shotacon toddlercon child_porn child_pornography csam cp jailbait".split())
 MAX_LENGTH = 100

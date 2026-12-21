@@ -7,10 +7,11 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from .config import RATINGS, settings
+from .files import MEDIA_TYPES
 from .models import Booru, Favourite, Post, PostTag, Tag, User
 from .tags import PREFIXES, clean_name
 
@@ -66,6 +67,18 @@ def _detail(word: str, value: str):
                                     User.deleted.is_(False))
         return Post.uploader_id.in_(who) if word == "user" else Post.id.in_(
             select(Favourite.post_id).where(Favourite.user_id.in_(who)))
+    if word == "file" and value:                         # file:png, file:video, file:png,gif
+        kinds = {"picture": "image/", "image": "image/", "video": "video/", "sound": "audio/", "audio": "audio/"}
+        found = []
+        for one in value.split(","):
+            one = {"jpeg": "jpg"}.get(one.strip(".").lower(), one.strip(".").lower())
+            if one in kinds:
+                found.append(Post.media_type.startswith(kinds[one]))
+            elif one in MEDIA_TYPES:
+                found.append(Post.ext == one)
+            else:
+                return None
+        return or_(*found)
     if word == "source" and value:
         return Post.source == "" if value == "none" else Post.source.contains(value, autoescape=True)
     return None
