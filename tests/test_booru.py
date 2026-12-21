@@ -150,6 +150,15 @@ def test_private_details_are_removed(kind):
     assert files.read(clean.data).sha256 == clean.sha256          # doing it again changes nothing
 
 
+def test_mpo_keeps_the_first_picture():
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 30), "red").save(buf, "MPO", save_all=True, append_images=[Image.new("RGB", (40, 30), "blue")])
+    got = files.read(buf.getvalue())
+    assert (got.ext, got.media_type, got.width, got.height) == ("jpg", "image/jpeg", 40, 30)
+    again = Image.open(io.BytesIO(got.data))
+    assert again.format == "JPEG" and again.getpixel((20, 15))[0] > 200 and len(got.data) < len(buf.getvalue())
+
+
 def test_turned_jpeg_and_animation():
     exif = Image.Exif()
     exif[0x0112] = 6

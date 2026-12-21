@@ -119,6 +119,12 @@ def run(db: Session, file: str, booru: Booru, uploader: User, people: dict[str, 
                         db.rollback()
                         result.skipped["a problem with the post"] += 1
                         result.problems.append(f"Post {about.get('id')}: {e.message}")
+                    except (tarfile.TarError, EOFError, OSError):
+                        raise
+                    except Exception as e:                     # one odd post mustn't stop the rest
+                        db.rollback()
+                        result.skipped["a problem with the post"] += 1
+                        result.problems.append(f"Post {about.get('id')}: {type(e).__name__}: {e}")
                     about = None
                     progress(seen, int(head.get("posts") or 0))
     except (tarfile.TarError, EOFError, OSError, ValueError) as e:

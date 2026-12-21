@@ -61,7 +61,7 @@ def _strip_jpeg(data: bytes) -> bytes:
         if marker == 0xDA:                       # the picture itself starts here
             break
         size = 2 + int.from_bytes(data[at + 2:at + 4], "big")
-        if marker not in (0xE1, 0xED, 0xFE):
+        if marker not in (0xE1, 0xED, 0xFE) and not (marker == 0xE2 and data[at + 4:at + 8] == b"MPF\0"):
             out += data[at:at + size]
         at += size
     return bytes(out + data[at:])
@@ -101,6 +101,13 @@ def read(data: bytes, most: int | None = None) -> Picture:
         raise ServiceError(f"That picture is too big. The most is {settings.upload_max_mb} MB.", 413)
     img = _open(data)
     kind = img.format
+    if kind == "MPO":                            # a camera's JPEG with more pictures after it (3D, depth): keep the first
+        offsets = getattr(img, "_MpoImageFile__mpoffsets", None) or []
+        if len(offsets) > 1:
+            data = data[:offsets[1]]
+        kind = "JPEG"
+    if kind not in TYPES:
+        raise ServiceError("That isn't a picture this server can read. It takes JPEG, PNG, GIF and WebP.")
     if kind == "JPEG" and img.getexif().get(0x0112, 1) not in (0, 1):
         buf, icc = io.BytesIO(), img.info.get("icc_profile")
         ImageOps.exif_transpose(img).save(buf, "JPEG", quality=95, subsampling=0,
