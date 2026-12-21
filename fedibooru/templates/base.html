@@ -47,13 +47,13 @@
     {% else %}
       <a href="/posts">Posts</a>
       <a href="/boorus">Boorus</a>
-      {% if user %}<a href="/reports">Queue{% if duties %} <span class="count">{{ duties }}</span>{% endif %}</a>{% endif %}
+      {% if user %}<a href="/reports">Needs you{% if duties %} <span class="count">{{ duties }}</span>{% endif %}</a>{% endif %}
     {% endif %}
     {% if user %}
-      <details class="menu"><summary>{{ user.username }}{% if booru and duties %} <span class="count" title="Waiting in your queue">{{ duties }}</span>{% endif %}{% if unread %} <span class="count" title="Unread messages">✉ {{ unread }}</span>{% endif %}</summary><div>
+      <details class="menu"><summary>{{ user.username }}{% if booru and duties %} <span class="count" title="Needs you">{{ duties }}</span>{% endif %}{% if unread %} <span class="count" title="Unread messages">✉ {{ unread }}</span>{% endif %}</summary><div>
         <a href="/u/{{ user.username }}">Your page</a>
         <a href="/messages">Messages{% if unread %} ({{ unread }}){% endif %}</a>
-        {% if booru %}<a href="/reports">Queue{% if duties %} ({{ duties }}){% endif %}</a>{% endif %}
+        {% if booru %}<a href="/reports">Needs you{% if duties %} ({{ duties }}){% endif %}</a>{% endif %}
         <a href="/sent">Sent to other servers</a>
         <a href="/settings">Settings</a>
         {% if user.is_admin or settings.invites_from_members %}<a href="/invites">Invite someone</a>{% endif %}
@@ -75,7 +75,8 @@
   {%- elif booru.uploads_paused %}<strong>Uploads and tag changes are paused for now.</strong>
   {%- elif booru.comments_paused %}<strong>Comments are paused for now.</strong>{% endif %} {{ booru.notice }}</p>{% endif %}
 <main id="content"{% block main %}{% endblock %}>
-  {% for kind, message in flashes %}<p class="flash {{ kind }}" role="status">{{ message }}</p>{% endfor %}
+  {% for f in flashes %}{% if f|length > 2 %}<form method="post" action="{{ f[2] }}" class="flash {{ f[0] }}" role="status">{{ token(csrf) }}{% for k, v in f[3].items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<span>{{ f[1] }}</span> <button class="plain">Undo</button></form>
+  {%- else %}<p class="flash {{ f[0] }}" role="status">{{ f[1] }}</p>{% endif %}{% endfor %}
   {% block content %}{% endblock %}
 </main>
 <footer class="site">

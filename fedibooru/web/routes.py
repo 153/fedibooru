@@ -201,6 +201,38 @@ def suggest(q: str = "", booru: str = "", db: Session = Depends(get_db)):
     return JSONResponse(tags.suggest(db, where, q[:100]))
 
 
+@router.get("/api/kinds")
+def kinds(names: str = "", booru: str = "", db: Session = Depends(get_db)):
+    """What each of these tags is in a booru, for the chips under a tag box: its kind and how often it's used, or the
+    name it stands for. A tag that isn't there yet is left out, and shown as new."""
+    where = boorus.find(db, booru) if booru else None
+    wanted = {tags.clean_name(n) for n in names.split()[:100]} - {""}
+    if where is None or not wanted:
+        return JSONResponse({})
+    found = {t.name: {"type": t.type, "count": t.count} for t in db.scalars(
+        select(Tag).where(Tag.booru_id == where.id, Tag.name.in_(wanted), Tag.count > 0))}
+    for old, new in db.execute(select(TagAlias.old_name, TagAlias.new_name).where(TagAlias.booru_id == where.id, TagAlias.old_name.in_(wanted))):
+        found[old] = {"alias": new}
+    return JSONResponse(found)
+
+
+@router.get("/api/seen")
+def seen(sha256: str = "", booru: str = "", user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    """Whether a file is in this booru already, asked before it's sent. It says no more than the upload itself would:
+    a live post's number, or that it waits, to the one who sent it or a moderator."""
+    where = boorus.find(db, booru) if booru else None
+    if user is None or where is None or not where.local or len(sha256) != 64:
+        return JSONResponse({})
+    same = db.scalar(select(Post).where(Post.booru_id == where.id, Post.sha256 == sha256.lower(), Post.status.in_(("live", "held"))))
+    if same is None:
+        return JSONResponse({})
+    if same.status == "live":
+        return JSONResponse({"number": same.number, "path": same.path})
+    if same.uploader_id == user.id or boorus.moderates(db, user, where):
+        return JSONResponse({"held": True})
+    return JSONResponse({})
+
+
 # ---- people ----------------------------------------------------------------------------------------------
 
 
@@ -411,9 +443,11 @@ def post_pool(request: Request, handle: str, number: int, pool: int = Form(0), n
         found = pools.get(db, post.booru, pool)
     if action == "remove":
         pools.take_out(db, user, found, post)
-        flash(request, f"Taken out of “{found.name}”.")
+        flash(request, f"Taken out of “{found.name}”.", "done", undo=(f"{post.path}/pool", {"pool": found.id, "action": "add"}))
+    elif pools.add(db, user, found, post):
+        flash(request, f"Added to “{found.name}”.", "done", undo=(f"{post.path}/pool", {"pool": found.id, "action": "remove"}))
     else:
-        flash(request, f"Added to “{found.name}”." if pools.add(db, user, found, post) else f"It's in “{found.name}” already.")
+        flash(request, f"It's in “{found.name}” already.")
     return go(post.path)
 
 
@@ -520,8 +554,14 @@ GROUP_SIZE = 60          # tags of each kind shown on the tags page, before "all
 @router.post("/b/{handle}/follow", dependencies=FORM)
 def follow(request: Request, handle: str, action: str = Form("follow"), user: User = Depends(require_user), db: Session = Depends(get_db)):
     booru = booru_at(request, db, user, handle)
-    boorus.follow(db, user, booru) if action == "follow" else boorus.unfollow(db, user, booru)
-    return go(booru.path)
+    if action == "follow":
+        boorus.follow(db, user, booru)
+        said = f"You follow {booru.title} now." if booru.local else f"Asked {booru.domain} to let you follow {booru.title}."
+        flash(request, said, "done", undo=(f"{booru.path}/follow", {"action": "unfollow"}))
+    else:
+        boorus.unfollow(db, user, booru)
+        flash(request, f"You don't follow {booru.title} any more.", "done", undo=(f"{booru.path}/follow", {"action": "follow"}))
+    return go(booru.catalog)
 
 
 @router.get("/b/{handle}/upload")
@@ -873,7 +913,12 @@ def edit(request: Request, handle: str, number: int, tag_text: str = Form("", al
 def favourite(request: Request, handle: str, number: int, action: str = Form("add"), q: str = Form(""),
               user: User = Depends(require_user), db: Session = Depends(get_db)):
     post = post_at(request, db, user, handle, number)
-    posts.favourite(db, user, post) if action == "add" else posts.unfavourite(db, user, post)
+    if action == "add":
+        posts.favourite(db, user, post)
+        flash(request, "Added to your favourites.", "done", undo=(f"{post.path}/favourite", {"action": "remove", "q": q}))
+    else:
+        posts.unfavourite(db, user, post)
+        flash(request, "Taken out of your favourites.", "done", undo=(f"{post.path}/favourite", {"action": "add", "q": q}))
     return go(link_to(post.path, q=q))
 
 
@@ -940,7 +985,7 @@ def showcase(request: Request, handle: str, number: int, user: User = Depends(re
     from .. import profiles
     post = post_at(request, db, user, handle, number)
     on = profiles.toggle_showcase(db, user, post)
-    flash(request, "It's on your page now." if on else "Taken off your page.")
+    flash(request, "It's on your page now." if on else "Taken off your page.", "done", undo=(f"{post.path}/showcase", {}))
     return go(post.path)
 
 

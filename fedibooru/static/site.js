@@ -160,8 +160,28 @@ function uploader(form) {
       entry.bad = !usable(file) || file.size > most;
       if (!usable(file)) say(entry, "This isn't a picture, MP3, MP4 or WebM file.", true);
       else if (file.size > most) say(entry, `This is bigger than ${size(most)}.`, true);
+      else check(entry);
     }
     show();
+  }
+  // Whether the booru has this file already, found by its fingerprint before it's sent, rather than refused after.
+  async function check(entry) {
+    if (!("local" in form.dataset) || !window.crypto?.subtle) return;
+    try {
+      const digest = await crypto.subtle.digest("SHA-256", await entry.file.arrayBuffer());
+      const sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+      const got = await (await fetch("/api/seen?" + new URLSearchParams({ sha256, booru: form.dataset.booru }))).json();
+      if (!chosen.includes(entry) || busy || !(got.path || got.held)) return;
+      entry.bad = true;
+      if (got.path) {
+        const link = document.createElement("a");
+        link.href = got.path;
+        link.textContent = `post ${got.number}`;
+        entry.status.replaceChildren("This is here already, as ", link, ". It won't be sent.");
+        entry.item.classList.add("bad");
+      } else say(entry, "This is here already, waiting for a moderator. It won't be sent.", true);
+      show();
+    } catch { /* the server checks again when it's sent */ }
   }
 
   input.addEventListener("change", () => { add(input.files); input.value = ""; });
@@ -365,6 +385,63 @@ document.querySelectorAll('textarea[name="tags"][data-booru]').forEach((box) => 
   };
   box.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(show, 500); });
   show();
+});
+
+// Under a tag box, each tag typed as a chip in its kind's colour, with a × to take it out. A tag the booru doesn't
+// have yet is marked new, which catches a misspelling; one that's another name for a tag says which.
+document.querySelectorAll('textarea[name="tags"][data-booru]').forEach((box) => {
+  const shelf = document.createElement("div");
+  shelf.className = "tag-chips";
+  shelf.hidden = true;
+  (box.closest("label") || box).after(shelf);
+  const known = new Map();
+  let timer;
+  const parse = (token) => {
+    const m = token.match(/^(-?)(?:(artist|character|series|general|meta):)?(.*)$/i);
+    return { kind: m[2]?.toLowerCase(), name: m[3].toLowerCase() };
+  };
+  async function draw() {
+    let list = box.value.split(/\s+/).filter(Boolean);
+    // The tag still being typed waits until it's finished.
+    if (document.activeElement === box && !/\s$/.test(box.value) && box.selectionStart === box.value.length) list = list.slice(0, -1);
+    const ask = [...new Set(list.map((t) => parse(t).name))].filter((n) => n && !known.has(n));
+    if (ask.length) {
+      try {
+        const got = await (await fetch("/api/kinds?" + new URLSearchParams({ booru: box.dataset.booru, names: ask.join(" ") }))).json();
+        ask.forEach((n) => known.set(n, got[n] || null));
+      } catch { ask.forEach((n) => known.set(n, undefined)); }
+    }
+    shelf.replaceChildren(...list.map((token, i) => {
+      const { kind, name } = parse(token), about = known.get(name), chip = document.createElement("span");
+      const words = name.replaceAll("_", " "), take = document.createElement("button");
+      chip.className = `tag-chip tag-${kind || about?.type || "general"}`;
+      if (about?.alias) chip.append(`${words} → ${about.alias.replaceAll("_", " ")}`);
+      else chip.append(words);
+      if (about === null && !kind) {
+        chip.classList.add("new");
+        chip.title = "No post here has this tag yet. Check the spelling.";
+        const mark = document.createElement("span");
+        mark.className = "mark";
+        mark.textContent = "new";
+        chip.append(" ", mark);
+      }
+      Object.assign(take, { type: "button", className: "plain", textContent: "×" });
+      take.setAttribute("aria-label", `Take out ${words}`);
+      take.addEventListener("click", () => {
+        const all = box.value.split(/\s+/).filter(Boolean);
+        all.splice(i, 1);
+        box.value = all.length ? all.join(" ") + " " : "";
+        box.dispatchEvent(new Event("input"));
+        draw();
+      });
+      chip.append(take);
+      return chip;
+    }));
+    shelf.hidden = !list.length;
+  }
+  box.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(draw, 300); });
+  box.addEventListener("blur", draw);
+  draw();
 });
 
 // A box that ticks every box belonging to one form, as on the review queue and the list of flags.

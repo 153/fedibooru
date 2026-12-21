@@ -109,10 +109,10 @@ def block(request: Request, handle: str, action: str = Form("block"), user: User
     other = person_at(request, db, user, handle)
     if action == "unblock":
         messages.unblock(db, user, other)
-        flash(request, f"Unblocked {other.handle}.")
+        flash(request, f"Unblocked {other.handle}.", "done", undo=(f"/messages/{handle}/block", {"action": "block"}))
     else:
         messages.block(db, user, other)
-        flash(request, f"Blocked {other.handle}. They aren't told.")
+        flash(request, f"Blocked {other.handle}. They aren't told.", "done", undo=(f"/messages/{handle}/block", {"action": "unblock"}))
     return go(path_of(other))
 
 

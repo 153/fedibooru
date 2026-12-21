@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% from "macros.html" import token, person, when %}
 {% block title %}Admin{% endblock %}
 {% block main %} class="narrow"{% endblock %}
-{% block content %}<h1>Admin</h1><p>{{ many(total, 'account', 'accounts') }}. Pictures here take up {{ used|size }}. <a href="/reports">Reports</a> · <a href="/log">Moderation log</a></p>
+{% block content %}<h1>Admin</h1><p>{{ many(total, 'account', 'accounts') }}. Pictures here take up {{ used|size }}. <a href="/reports">Needs you</a> · <a href="/log">Moderation log</a></p>
 <nav class="contents" aria-label="On this page">{% for key, (title, _, _) in sections.items() %}<a href="#{{ key }}">{{ title }}</a>{% endfor %}<a href="#rating">Highest rating</a><a href="#forbidden">Forbidden tags</a><a href="#people">People</a><a href="#servers">Blocked servers</a></nav>
 <p class="hint">Settings saved here take effect at once and win over config.toml.</p>
 {% for key, (title, about, fields) in sections.items() %}

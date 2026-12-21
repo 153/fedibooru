@@ -12,7 +12,7 @@
 </ul>{% if form %}<p>Choose the ones that weren't added again before you resend.</p>{% endif %}{% endif %}
 {% if newcomer %}<p>A moderator looks at your first few posts here before they're shown.</p>{% endif %}
 {% if not booru.local %}<p>This booru is on {{ booru.domain }}. Your pictures are sent there, and its moderators decide.</p>{% endif %}
-<form method="post" enctype="multipart/form-data" class="stack" data-upload data-most="{{ settings.upload_max_bytes }}" data-booru="{{ booru.handle }}">{{ token(csrf) }}
+<form method="post" enctype="multipart/form-data" class="stack" data-upload data-most="{{ settings.upload_max_bytes }}" data-booru="{{ booru.handle }}"{% if booru.local %} data-local{% endif %}>{{ token(csrf) }}
   <div class="drop">
     <label>Files <input type="file" name="picture" accept="image/jpeg,image/png,image/gif,image/webp,audio/mpeg,video/mp4,video/webm,.mp3,.mp4,.webm" multiple required>
       <span class="hint">Pictures (JPEG, PNG, GIF or WebP), sound (MP3) or video (MP4 or WebM), up to {{ settings.upload_max_mb }} MB each. Choose several at once, or drop them here. Location and camera details are removed.</span></label>

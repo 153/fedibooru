@@ -15,7 +15,7 @@
   <a href="{{ booru.path }}/about">About</a>
   <a href="{{ booru.path }}/upload">Upload</a>
   {% if moderates %}<a href="{{ booru.path }}/review">Review</a><a href="{{ booru.path }}/settings">Settings</a>{% endif %}
-  {% if user %}<a href="/u/{{ user.username }}">{{ user.username }}</a>{% if duties %} <a href="/reports">Queue <span class="count">{{ duties }}</span></a>{% endif %}
+  {% if user %}<a href="/u/{{ user.username }}">{{ user.username }}</a>{% if duties %} <a href="/reports">Needs you <span class="count">{{ duties }}</span></a>{% endif %}
   {% else %}<a href="/login?next={{ here|urlencode }}">Log in</a>{% if settings.open_signups %}<a href="/register">Sign up</a>{% endif %}{% endif %}
 </nav>
 <form class="front-search" action="{{ booru.catalog }}" method="get" role="search">

@@ -289,11 +289,8 @@ def sent_page(request: Request, user: User = Depends(require_user), db: Session 
 
 @router.get("/reports")
 def reports_page(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
-    from .deps import boorus_of
-    from .. import comments, posts
-    mine = db.scalars(select(Booru).where(Booru.id.in_(boorus_of(user))).order_by(Booru.title)).all()
-    queues = [(b, len(posts.waiting(db, b)) + len(comments.waiting(db, b))) for b in mine]
-    return render(request, "reports.html", user, rows=reports.waiting(db, user), queues=queues)
+    from .. import needs
+    return render(request, "reports.html", user, needs=needs.of(db, user))
 
 
 @router.post("/reports/{report_id}/close", dependencies=FORM)

@@ -1577,3 +1577,54 @@ def test_tags_page_by_kind(ann, guest):
     only = listed(f"/b/{b}/tags?kind=artist")
     assert "mei" in only and "cat" not in only and "All kinds" in only and "Artist tags" in guest.get(f"/b/{b}/tags?kind=artist")
     assert "giko" in listed(f"/b/{b}/tags?q=gik") and "cat" not in listed(f"/b/{b}/tags?q=gik")
+
+
+def test_upload_helpers(ann, bob, guest):
+    b = ann.booru(policy="review")
+    ann.upload(b, "artist:mei_tan cat")
+    ann.post(f"/b/{b}/aliases", page=f"/b/{b}/aliases", action="alias", first="kitty", second="cat")
+    got = guest.c.get(f"/api/kinds?booru={b}&names=mei_tan cat kitty nothing_here").json()
+    assert got["mei_tan"]["type"] == "artist" and got["cat"]["count"] == 1 and "nothing_here" not in got
+    assert got["kitty"] == {"alias": "cat"}
+    live, _ = load(f"/b/{b}/1")
+    assert guest.c.get(f"/api/seen?booru={b}&sha256={live.sha256}").json() == {}         # only for people who can upload
+    assert bob.c.get(f"/api/seen?booru={b}&sha256={live.sha256}").json() == {"number": 1, "path": f"/b/{b}/1"}
+    assert bob.c.get(f"/api/seen?booru={b}&sha256={'0' * 64}").json() == {}
+    held, _ = load(bob.upload(b, "dog"))
+    assert held.status == "held"
+    assert bob.c.get(f"/api/seen?booru={b}&sha256={held.sha256}").json() == {"held": True}
+    assert ann.c.get(f"/api/seen?booru={b}&sha256={held.sha256}").json() == {"held": True}       # a moderator
+    other = Person()
+    assert other.c.get(f"/api/seen?booru={b}&sha256={held.sha256}").json() == {}
+    assert "data-local" in ann.get(f"/b/{b}/upload")
+
+
+def test_needs_you(admin, ann, bob):
+    b = ann.booru(policy="review")
+    quiet = ann.booru()
+    assert "Nothing needs you right now." in ann.get("/reports")
+    bob.upload(b, "cat")
+    bob.upload(b, "dog")
+    page = ann.get("/reports")
+    assert "<h1>Needs you</h1>" in page and "2 pictures wait for approval" in page and f'href="/b/{b}/review"' in page
+    assert page.count('class="needs-strip"') == 1 and "Nothing waits in" in page and quiet.title() in page.split("Nothing waits in")[1]
+    assert 'Needs you <span class="count">2</span>' in ann.get("/")
+    assert "Nothing needs you" in bob.get("/reports")
+
+
+def test_confirm_and_undo(ann, bob):
+    b = ann.booru()
+    path = ann.upload(b, "cat")
+    bob.post(f"{path}/favourite", page=path, action="add")
+    page = bob.get(path)
+    assert "Added to your favourites." in page and f'action="{path}/favourite" class="flash done"' in page and ">Undo</button>" in page
+    assert 'name="action" value="remove"' in page.split('class="flash done"')[1].split("</form>")[0]
+    bob.post(f"{path}/favourite", page=path, action="remove")                         # what Undo sends
+    page = bob.get(path)
+    assert "Taken out of your favourites." in page and "In your favourites" not in page and "Added to your" not in page
+    assert "Taken out of" not in bob.get(path)                                         # shown once
+    bob.post(f"/b/{b}/follow", page=f"/b/{b}/posts", action="follow")
+    assert f"You follow {b.title()} now." in bob.get(f"/b/{b}/posts")
+    bob.post(f"{path}/showcase", page=path)
+    page = bob.get(path)
+    assert "on your page now." in page and f'action="{path}/showcase" class="flash done"' in page

@@ -76,8 +76,10 @@ async def verify_csrf(request: Request) -> None:
 FORM = [Depends(verify_csrf)]
 
 
-def flash(request: Request, message: str, kind: str = "info") -> None:
-    request.session["flash"] = [*request.session.get("flash", []), [kind, message]]
+def flash(request: Request, message: str, kind: str = "info", undo: tuple[str, dict] | None = None) -> None:
+    """A message on the next page. Kind "done" is a short one that fades away by itself; undo is where to post, and
+    what, to take the action back, shown as an Undo button."""
+    request.session["flash"] = [*request.session.get("flash", []), [kind, message, *(undo or ())]]
 
 
 def address(request: Request) -> str:
@@ -127,19 +129,13 @@ def link_to(path: str, **query) -> str:
 
 def duties(db: Session, user: User) -> int:
     """How much waits for this person as a moderator or admin."""
-    mine = boorus_of(user)
-    held = db.scalar(select(func.count()).select_from(Post).where(Post.status == "held", Post.booru_id.in_(mine))) or 0
-    held += db.scalar(select(func.count()).select_from(Comment).join(Post, Comment.post_id == Post.id)
-                      .where(Comment.status == "held", Post.booru_id.in_(mine))) or 0
-    from .. import flags
-    return held + len(reports.waiting(db, user)) + len(flags.waiting(db, mine))
+    from .. import needs
+    return needs.count(db, user)
 
 
 def boorus_of(user: User):
-    """The ids of the boorus here that they moderate. An admin can moderate all, but is only told about their own."""
-    from ..models import Role
-    return select(Role.booru_id).join(Booru, Role.booru_id == Booru.id).where(
-        Role.user_id == user.id, Role.role == "moderator", Booru.local, Booru.deleted.is_(False))
+    from .. import needs
+    return needs.boorus_of(user)
 
 
 templates.env.filters.update(ago=ago, size=size, full_time=lambda dt: f"{dt:%Y-%m-%d %H:%M} UTC" if dt else "",

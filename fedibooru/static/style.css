@@ -342,3 +342,26 @@ main.home .home-boorus .boorus { grid-template-columns: 1fr; gap: .85rem; }
 .tip { background: var(--well); border-radius: 4px; padding: .6rem .9rem; margin: 0 0 1rem; } .tip p { margin: 0; }
 .tag-group h2 { margin-bottom: .1rem; } .tag-group h2 .n { font-size: .85rem; font-weight: 400; }
 h2.tag-artist { color: var(--artist); } h2.tag-character { color: var(--character); } h2.tag-series { color: var(--series); } h2.tag-meta { color: var(--meta); }
+
+/* The chips under a tag box. */
+.tag-chips { display: flex; flex-wrap: wrap; gap: .35rem; margin: -.5rem 0 .9rem; }
+.tag-chips .tag-chip { display: inline-flex; align-items: center; gap: .15rem; border: 1px solid var(--rule); border-radius: 999px; padding: .05rem .1rem .05rem .6rem; font-size: .9rem; }
+.tag-chips .tag-chip.tag-artist { color: var(--artist); } .tag-chips .tag-chip.tag-character { color: var(--character); }
+.tag-chips .tag-chip.tag-series { color: var(--series); } .tag-chips .tag-chip.tag-meta { color: var(--meta); }
+.tag-chips .tag-chip.new { border-style: dashed; } .tag-chips .mark { font-size: .75rem; color: var(--faint); }
+.tag-chips .tag-chip button { background: none; border: 0; color: inherit; padding: 0 .45rem; min-height: 0; font-size: 1.05rem; line-height: 1.4; }
+@media (max-width: 760px) { .tag-chips .tag-chip button { min-height: 32px; min-width: 32px; } }
+
+/* Needs you: each booru's waiting pictures in a strip. */
+.needs h2 { margin-bottom: .3rem; } .needs > p { margin: .3rem 0; }
+.needs-strip { list-style: none; padding: 0; margin: .4rem 0 .8rem; display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.needs-strip img { width: 84px; height: 84px; object-fit: cover; border-radius: 3px; display: block; background: var(--well); }
+
+/* A short confirmation, such as "Added to your favourites": it floats at the bottom and fades after a while, unless
+   the pointer or the keyboard is on it. */
+.flash.done { position: fixed; z-index: 50; left: 50%; bottom: 1rem; transform: translateX(-50%); margin: 0; width: max-content;
+  max-width: calc(100vw - 2rem); display: flex; align-items: center; gap: .9rem; box-shadow: 0 4px 18px rgb(0 0 0 / .35);
+  border: 1px solid var(--rule); animation: fade-away .5s ease 7s forwards; }
+.flash.done:hover, .flash.done:focus-within { animation-play-state: paused; }
+.flash.done button { font-weight: 600; }
+@keyframes fade-away { to { opacity: 0; visibility: hidden; } }
