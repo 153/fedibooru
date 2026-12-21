@@ -8,7 +8,8 @@
   <h3>Details</h3>
   <dl class="details">
     <dt>Post</dt><dd>{{ post.number }}</dd>
-    <dt>By</dt><dd>{{ person(post.uploader) }}, {{ when(post.published_at) }}</dd>
+    {% for a, u in by_artists %}<dt>Artist</dt><dd><a href="/artist/{{ a.name|urlencode }}">{{ a.name|words }}</a>, {{ person(u) }}</dd>{% endfor %}
+    <dt>{{ 'Uploaded by' if by_artists else 'By' }}</dt><dd>{{ person(post.uploader) }}, {{ when(post.published_at) }}</dd>
     <dt>Rating</dt><dd>{{ post.rating|capitalize }}</dd>
     <dt>Score</dt><dd>{{ post.score }}{% if post.up_votes or post.down_votes %} <span class="meta">(+{{ post.up_votes }} / −{{ post.down_votes }})</span>{% endif %}</dd>
     <dt>Favourites</dt><dd>{{ post.fav_count }}</dd>

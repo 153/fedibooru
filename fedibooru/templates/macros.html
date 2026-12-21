@@ -19,7 +19,7 @@
 {% for type in TAG_TYPES %}{% set some = tags|selectattr("type", "equalto", type)|list %}{% if some %}
 <h3>{{ type|capitalize }}</h3>
 <ul class="tags">
-{% for t in some %}<li class="tag-{{ t.type }}">{% if q %}<a class="sign" href="{{ link_to(path, q=q ~ ' ' ~ t.name) }}" title="Also with {{ t.name }}" aria-label="Also with {{ t.name }}">+</a><a class="sign" href="{{ link_to(path, q=q ~ ' -' ~ t.name) }}" title="Without {{ t.name }}" aria-label="Without {{ t.name }}">−</a> {% endif %}<a href="{{ link_to(path, q=t.name) }}">{{ t.name|words }}</a> <span class="n">{{ t.count }}</span></li>
+{% for t in some %}<li class="tag-{{ t.type }}">{% if q %}<a class="sign" href="{{ link_to(path, q=q ~ ' ' ~ t.name) }}" title="Also with {{ t.name }}" aria-label="Also with {{ t.name }}">+</a><a class="sign" href="{{ link_to(path, q=q ~ ' -' ~ t.name) }}" title="Without {{ t.name }}" aria-label="Without {{ t.name }}">−</a> {% endif %}<a href="{{ link_to(path, q=t.name) }}">{{ t.name|words }}</a> <span class="n">{{ t.count }}</span>{% if t.type == 'artist' %} <a class="artist-link" href="/artist/{{ t.name|urlencode }}" title="About {{ t.name|words }}, in every booru here">artist</a>{% endif %}</li>
 {% endfor %}
 </ul>
 {% endif %}{% endfor %}

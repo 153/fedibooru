@@ -248,6 +248,7 @@ table.people tr.suspended td { opacity: .6; }
 .showcase-list li { display: flex; flex-direction: column; align-items: center; gap: .2rem; }
 .showcase-list img { max-width: 120px; max-height: 120px; }
 .link-row { align-items: end; }
+fieldset .link-row:not(.inline-form) { display: grid; grid-template-columns: 10rem 1fr; gap: .4rem; margin-bottom: .3rem; }
 .talks { list-style: none; padding: 0; } .talks li { display: flex; align-items: center; gap: .6rem; padding: .5rem 0; border-bottom: 1px solid var(--rule); }
 .talks li > a { flex: 1; display: grid; grid-template-columns: 2rem 1fr; grid-template-rows: auto auto; gap: 0 .6rem; color: inherit; text-decoration: none; }
 .talks li > a .avatar { grid-row: span 2; } .talks .last { color: var(--meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -260,3 +261,7 @@ table.people tr.suspended td { opacity: .6; }
 .message .actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: baseline; }
 details.inline { display: inline-block; } details.inline > summary { cursor: pointer; color: var(--accent); font-size: .85rem; list-style: none; }
 .message details.inline[open] { display: block; }
+.artist-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
+.artist-head .actions { display: flex; gap: .4rem; }
+.tags .artist-link { font-size: .75rem; color: var(--faint); margin-left: .2rem; }
+.letters a { display: inline-block; min-width: 1.3em; }

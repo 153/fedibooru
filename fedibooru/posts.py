@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from . import boorus, files, filters, ratelimit, tags, urls
+from . import artists, boorus, files, filters, ratelimit, tags, urls
 from .config import RATINGS, settings
 from .errors import ServiceError
 from .models import BannedFile, Booru, Comment, Favourite, Flag, Post, PostTag, Proposal, Report, TagChange, User, Vote, utcnow
@@ -119,6 +119,7 @@ def add(db: Session, user: User, booru: Booru, picture: files.Picture, names: di
     boorus.may_upload(db, user, booru)
     _check_rating(booru, rating)
     tags.check(names)
+    artists.refuse_dnp(db, booru, names)
     filters.refuse(db, user, booru, " ".join(names), source, description)
     check_quality(db, user, booru, picture.width, picture.height, names, source)
     _check_file(db, booru, user, picture)
@@ -240,7 +241,8 @@ def may_describe(db: Session, user: User, post: Post) -> bool:
 
 
 def apply(db: Session, user: User, post: Post, put: dict[str, str | None], take: list[str], rating: str | None = None,
-          source: str | None = None, description: str | None = None) -> bool:
+          source: str | None = None, description: str | None = None, dnp: bool = True) -> bool:
+    """`dnp`: False when undoing someone's changes, which may put back a tag that's now do-not-post."""
     """Change a post in a booru here, and say whether anything changed. The caller commits."""
     from .ap import outbound
     moderator = boorus.moderates(db, user, post.booru)
@@ -250,6 +252,8 @@ def apply(db: Session, user: User, post: Post, put: dict[str, str | None], take:
     if post.tags_locked and not moderator:
         raise ServiceError("A moderator has locked this post's tags.", 403)
     tags.check(put)
+    if dnp:
+        artists.refuse_dnp(db, post.booru, put)
     filters.refuse(db, user, post.booru, " ".join(put), source or "", description or "", queue=False,
                    before=" ".join([post.source, post.description]))
     notes = []

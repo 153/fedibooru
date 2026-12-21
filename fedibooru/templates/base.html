@@ -78,6 +78,7 @@
   <a href="/help">Search help</a>
   <a href="/log">Moderation log</a>
   <a href="/stats">Statistics</a>
+  <a href="/artists">Artists</a>
   {% if settings.contact %}<span>Takedowns: {{ settings.contact }}</span>{% endif %}
   <form method="post" action="/theme" class="theme-pick">{{ token(csrf) }}<input type="hidden" name="back" value="{{ here }}">
     <label>Theme <select name="theme">{% for key, name, _ in themes %}<option value="{{ key }}"{% if key == theme %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>

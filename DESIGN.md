@@ -3,7 +3,7 @@
 Status: 2026-12-22. Stage 1 (section 8) is built, with the differences listed in section 10. Stages 2 and 3 are built
 except for what section 8 marks **not built yet**. Beyond the stages, these are built too: related tags, random posts,
 Atom feeds, statistics, up and down votes, flags (asking in the open, with a reason, for a post to be removed), the
-moderation tools in section 6, people's own pages, and direct messages (section 3). The flagship server,
+moderation tools in section 6, people's own pages, direct messages (section 3) and artist pages (section 4). The flagship server,
 [fedibooru.net](https://fedibooru.net), is running. (Decided) How Lemmy and Fedibbs show a post hasn't been tried.
 
 Fedibooru is an image board server of the "booru" kind, where pictures are found by their tags. It federates over
@@ -61,6 +61,19 @@ paths come first. Subdomains could be an option later, without changing anyone's
   limits, lower for new accounts, and the blocked words and links apply.
 
 ## 4. Posts and tags
+
+**Artists**
+
+- Each artist has one page for the whole server, at `/artist/name`: their other names, a few lines about them, links,
+  their fediverse account, and their work in every booru here. Tags belong to one booru, so the page gathers any artist
+  tag, in any booru here, named as the artist or one of their other names. Searching for any of their names finds all
+  of it. Where a booru's tag of that name is someone else, admins unlink that booru.
+- Anyone past the new-account hours can edit a page, and every version is kept. Admins can lock one.
+- Someone here can claim a page as theirs, and admins decide. Once it's theirs, they can edit and lock it, their name
+  shows on posts tagged with them, and their own page links to it.
+- **Do not post.** At an artist's request, admins can mark them so; uploads and tag changes that add their tag are
+  then refused in every booru here, proposals from other servers included. The artist can lift it.
+- Artist pages stay on their server for now: they aren't sent to other servers.
 
 **Posts**
 

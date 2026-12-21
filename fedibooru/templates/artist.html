@@ -1,0 +1,64 @@
+{% extends "base.html" %}{% from "macros.html" import token, person, when, grid %}
+{% block title %}{{ (artist.name if artist else artist_name)|words }}, artist{% endblock %}
+{% block content %}<p class="meta"><a href="/artists">Artists</a></p>
+<div class="artist-head"><div>
+<h1 class="tag-artist">{{ (artist.name if artist else artist_name)|words }}</h1>
+{% if artist and artist.other_names %}<p class="meta">Also {{ artist.other_names|map('words')|join(', ') }}</p>{% endif %}
+{% if artist and artist.user %}<p class="meta">This is {{ person(artist.user) }}'s page: the admins agreed.</p>{% endif %}
+</div>
+{% if artist and not editing %}<div class="actions">
+  {% if not why_not %}<a class="button plain" href="?edit=true">Edit</a>{% endif %}
+  <a class="button plain" href="/artist/{{ artist.name|urlencode }}/history">History</a></div>{% endif %}
+</div>
+{% if artist and artist.dnp %}<p class="flash bad"><strong>Do not post.</strong> {{ artist.name|words }} has asked that their work not be posted here, and uploads with their tag are refused.{% if artist.dnp_reason %} {{ artist.dnp_reason }}{% endif %}</p>{% endif %}
+{% if artist and artist.locked %}<p class="meta">This page is locked: only admins and the artist can change it.</p>{% endif %}
+
+{% if editing %}
+<form method="post" class="stack" action="/artist/{{ artist_name|urlencode }}">{{ token(csrf) }}
+  <label>Name <input name="new_name" value="{{ artist.name if artist else name }}" maxlength="100" required autocapitalize="off" spellcheck="false">
+    <span class="hint">As their artist tag is written, with _ for spaces.</span></label>
+  <label>Other names <input name="other_names" value="{{ artist.other_names|join(' ') if artist }}" autocapitalize="off" spellcheck="false">
+    <span class="hint">Separated by spaces: other spellings, old names, names in other scripts. Searching for any of them finds all their work.</span></label>
+  <label>About them <textarea name="about" rows="5" maxlength="5000">{{ artist.about if artist }}</textarea></label>
+  <fieldset><legend>Links</legend>
+    {% set links = artist.link_list if artist else [] %}
+    {% for i in range(8) %}{% set l = links[i] if i < links|length else ('', '') %}<div class="link-row">
+      <input name="label" value="{{ l[0] }}" maxlength="30" placeholder="Site, shop…" aria-label="Label {{ i + 1 }}">
+      <input name="value" value="{{ l[1] }}" maxlength="300" placeholder="https://" aria-label="Address {{ i + 1 }}"></div>{% endfor %}
+  </fieldset>
+  <label>Fediverse account <input name="account" value="{{ artist.account if artist }}" placeholder="name@server" autocapitalize="off" spellcheck="false"></label>
+  <label>What you changed <input name="note" maxlength="200" placeholder="optional"></label>
+  <p><button>Save</button> <a href="/artist/{{ artist_name|urlencode }}">Cancel</a></p></form>
+{% elif artist %}
+{% if artist.about %}<div class="text">{{ artist.about|text }}</div>{% endif %}
+{% if artist.link_list or artist.account %}<dl class="profile-links">
+  {% if artist.account %}<dt>Fediverse</dt><dd><a href="/u/{{ artist.account }}">@{{ artist.account }}</a></dd>{% endif %}
+  {% for label, value in artist.link_list %}<dt>{{ label }}</dt><dd><a href="{{ value }}" rel="nofollow noopener" target="_blank">{{ value.split('://', 1)[1]|truncate(60) }}</a></dd>{% endfor %}
+</dl>{% endif %}
+{% else %}<p class="empty">Nobody has started a page for this artist yet.{% if not why_not %} <a href="?edit=true">Start it.</a>{% endif %}</p>{% endif %}
+
+{% if places %}<h2>Their work here</h2>
+<ul class="rows">{% for b, tag, n in places %}<li><a href="{{ link_to(b.catalog, q=tag) }}">{{ b.title }}</a> <span class="meta">{{ b.address }} · {{ many(n, 'post', 'posts') }}{{ ', tagged ' ~ tag|words if tag != (artist.name if artist else artist_name) }}</span>
+  {% if user and user.is_admin and artist %}<form method="post" action="/artist/{{ artist.name|urlencode }}/manage" class="inline">{{ token(csrf) }}<input type="hidden" name="booru" value="{{ b.address }}"><button class="small plain" name="action" value="unlink" title="Their tag there is someone else">Not them</button></form>{% endif %}</li>{% endfor %}</ul>
+{{ grid(posts, show_booru=true) }}{% elif artist %}<p class="empty">None of their work is here{{ ' that you can see' if user }}.</p>{% endif %}
+
+{% if unlinked_boorus %}<h3>Someone else of the same name</h3><ul class="rows">{% for b in unlinked_boorus %}<li><a href="{{ b.path }}">{{ b.title }}</a> <span class="meta">{{ b.address }}</span>
+  {% if user and user.is_admin %}<form method="post" action="/artist/{{ artist.name|urlencode }}/manage" class="inline">{{ token(csrf) }}<input type="hidden" name="booru" value="{{ b.address }}"><button class="small plain" name="action" value="link">It's them after all</button></form>{% endif %}</li>{% endfor %}</ul>{% endif %}
+
+{% if artist and user %}<h2>For {{ 'you' if theirs else 'admins' if user.is_admin else 'the artist' }}</h2>
+{% if theirs or user.is_admin %}<form method="post" action="/artist/{{ artist.name|urlencode }}/manage" class="stack">{{ token(csrf) }}
+  <p>{% if artist.locked %}<button class="plain" name="action" value="unlock">Unlock the page</button>{% else %}<button class="plain" name="action" value="lock">Lock the page</button>{% endif %}
+  {% if artist.dnp %}<button class="plain" name="action" value="allow">Allow posting their work again</button>{% endif %}
+  {% if artist.user %}<button class="plain" name="action" value="unclaim">{{ "It isn't mine" if theirs else 'Take away the claim' }}</button>{% endif %}</p>
+  {% if user.is_admin and not artist.dnp %}<label>Why, shown on the page <input name="reason" maxlength="300" placeholder="optional"></label>
+  <p><button class="danger" name="action" value="dnp">Mark as do not post</button></p>
+  <p class="hint">Only at the artist's request. Uploads and tag changes that add their tag are then refused in every booru here, including from other servers.</p>{% endif %}
+</form>{% endif %}
+{% if not artist.user and not theirs %}{% if claimed %}<p class="meta">You've told the admins this page is yours. They'll look at it.</p>
+{% else %}<details><summary>This is me</summary><form method="post" action="/artist/{{ artist.name|urlencode }}/manage" class="stack">{{ token(csrf) }}
+  <label>How can the admins tell? <textarea name="reason" rows="3" maxlength="1000" placeholder="For example: my site links back to my account here."></textarea></label>
+  <p class="hint">Once they agree, you can change and lock this page, lift a do-not-post, and your posts here show who you are.</p>
+  <button name="action" value="claim">Send</button></form></details>{% endif %}{% endif %}
+{% endif %}
+{% if why_not and user and not theirs %}<p class="meta">{{ why_not }}</p>{% endif %}
+{% endblock %}

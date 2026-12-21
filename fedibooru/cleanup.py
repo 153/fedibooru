@@ -105,7 +105,7 @@ def carry_out(db: Session, user: User, who: User, booru: Booru | None, reason: s
             before, after = (r.strip() for r in change.note[len("rating:"):].split("→", 1))
             rating = before if post.rating == after else None
         try:
-            posts.apply(db, user, post, {n: None for n in change.removed.split()}, change.added.split(), rating=rating)
+            posts.apply(db, user, post, {n: None for n in change.removed.split()}, change.added.split(), rating=rating, dnp=False)
         except ServiceError:
             pass                                                    # e.g. a tag that's since been forbidden
     for target, name, earlier in done.wiki:

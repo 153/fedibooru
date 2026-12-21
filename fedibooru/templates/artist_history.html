@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% from "macros.html" import token, person, when %}
+{% block title %}History of {{ artist.name|words }}{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<p class="meta"><a href="/artist/{{ artist.name|urlencode }}">{{ artist.name|words }}</a></p>
+<h1>History</h1>
+<ol class="rows">{% for v in rows %}<li><strong>{{ v.name|words }}</strong>{% if v.other_names %} <span class="meta">also {{ v.other_names.split()|map('words')|join(', ') }}</span>{% endif %}
+  <p class="meta">{{ person(v.user) }}, {{ when(v.created_at) }}{% if v.note %}: {{ v.note }}{% endif %}</p>
+  {% if v.about %}<div class="text">{{ v.about|truncate(300)|text }}</div>{% endif %}
+  {% if may_edit and not loop.first %}<form method="post" action="/artist/{{ artist.name|urlencode }}/revert" class="inline">{{ token(csrf) }}<button class="small plain" name="version" value="{{ v.id }}">Go back to this</button></form>{% endif %}</li>
+{% else %}<li class="empty">No versions.</li>{% endfor %}</ol>
+{% endblock %}

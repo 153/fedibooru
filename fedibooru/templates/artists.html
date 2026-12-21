@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% from "macros.html" import token %}
+{% block title %}Artists{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Artists</h1>
+<p class="meta">One page for each artist, for every booru here. A page is started from any artist tag.</p>
+<form method="get" class="inline-form"><label>Find <input name="q" value="{{ q }}" autocapitalize="off" spellcheck="false"></label><button>Find</button></form>
+<p class="letters">{% for c in 'abcdefghijklmnopqrstuvwxyz' %}<a href="?start={{ c }}">{{ c|upper }}</a> {% endfor %}</p>
+{% if rows %}<ul class="tags columns">{% for a in rows %}<li class="tag-artist"><a href="/artist/{{ a.name|urlencode }}">{{ a.name|words }}</a>{% if a.dnp %} <span class="meta">do not post</span>{% endif %}</li>{% endfor %}</ul>
+{% else %}<p class="empty">None{{ ' found' if q or start }}.</p>{% endif %}
+{% endblock %}

@@ -519,6 +519,85 @@ class PersonBlock(Base):
     blocked: Mapped[User] = relationship(foreign_keys=[blocked_id])
 
 
+class Artist(Base):
+    """Someone whose work is posted here: one page for the whole server, found through artist tags in any booru here.
+    See artists.py."""
+    __tablename__ = "artists"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
+    about: Mapped[str] = mapped_column(Text, default="")
+    links: Mapped[str] = mapped_column(Text, default="")              # JSON: [[label, address], ...]
+    account: Mapped[str] = mapped_column(default="")                  # their fediverse address, name@server
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))    # who claimed it, once admins agreed
+    locked: Mapped[bool] = mapped_column(default=False)
+    dnp: Mapped[bool] = mapped_column(default=False)                  # their work isn't to be posted here
+    dnp_reason: Mapped[str] = mapped_column(default="")
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+    user: Mapped[User | None] = relationship()
+    names: Mapped[list[ArtistName]] = relationship(back_populates="artist", cascade="all, delete-orphan",
+                                                   order_by="ArtistName.id")
+
+    @property
+    def other_names(self) -> list[str]:
+        return [n.name for n in self.names if n.name != self.name]
+
+    @property
+    def link_list(self) -> list[tuple[str, str]]:
+        import json
+        try:
+            return [(str(a), str(b)) for a, b in json.loads(self.links or "[]")][:8]
+        except (ValueError, TypeError):
+            return []
+
+
+class ArtistName(Base):
+    """Each name an artist goes by, their own among them. A name belongs to one artist."""
+    __tablename__ = "artist_names"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    artist_id: Mapped[int] = mapped_column(ForeignKey("artists.id"), index=True)
+    name: Mapped[str] = mapped_column(unique=True)
+    artist: Mapped[Artist] = relationship(back_populates="names")
+
+
+class ArtistUnlink(Base):
+    """A booru whose tag of that name is someone else."""
+    __tablename__ = "artist_unlinks"
+    artist_id: Mapped[int] = mapped_column(ForeignKey("artists.id"), primary_key=True)
+    booru_id: Mapped[int] = mapped_column(ForeignKey("boorus.id"), primary_key=True)
+    booru: Mapped[Booru] = relationship()
+
+
+class ArtistVersion(Base):
+    """One version of an artist's page. The newest is what the page shows."""
+    __tablename__ = "artist_versions"
+    __table_args__ = (Index("ix_artist_versions", "artist_id", "id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    artist_id: Mapped[int] = mapped_column(ForeignKey("artists.id"))
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    name: Mapped[str]
+    other_names: Mapped[str] = mapped_column(Text, default="")        # space-separated
+    about: Mapped[str] = mapped_column(Text, default="")
+    links: Mapped[str] = mapped_column(Text, default="")
+    account: Mapped[str] = mapped_column(default="")
+    note: Mapped[str] = mapped_column(default="")
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    user: Mapped[User | None] = relationship()
+
+
+class ArtistClaim(Base):
+    """Someone here saying an artist's page is theirs. Admins decide."""
+    __tablename__ = "artist_claims"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    artist_id: Mapped[int] = mapped_column(ForeignKey("artists.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    text: Mapped[str] = mapped_column(Text, default="")               # how admins can tell
+    status: Mapped[str] = mapped_column(default="open")               # open, approved, declined
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    artist: Mapped[Artist] = relationship()
+    user: Mapped[User] = relationship()
+
+
 class ModNote(Base):
     """What moderators want each other to know about someone. In a booru, for its moderators; without one, for admins."""
     __tablename__ = "mod_notes"

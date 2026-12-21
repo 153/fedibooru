@@ -213,13 +213,13 @@ def person(request: Request, handle: str, user: User | None = Depends(current_us
         return tombstone(who.ap_id) if who.deleted else ap(serialize.user_actor(who))
     if who is None or who.deleted:
         raise ServiceError("This server doesn't know anyone by that name.", 404)
-    from .. import messages, profiles
+    from .. import artists, messages, profiles
     uploads, total = search.find(db, f"user:{who.username}@{who.domain}", None, user, size=24)
     favourites, likes = search.find(db, f"fav:{who.username}@{who.domain}", None, user, size=12) if who.show_favourites else ([], 0)
     return render(request, "person.html", user, who=who, uploads=uploads, total=total, favourites=favourites, likes=likes,
                   showcase=profiles.showcased(db, who, search.seen_by(user)),
                   may_message=user is not None and messages.may_send(db, user, who, quiet=True),
-                  page_accent=who.page_accent if who.local else "")
+                  page_accent=who.page_accent if who.local else "", artist_pages=artists.of_user(db, who))
 
 
 # ---- starting a booru --------------------------------------------------------------------------------------
@@ -833,7 +833,9 @@ def post_page(request: Request, handle: str, number: int, q: str = "", user: Use
                                                      Proposal.status == "sending"))) if user and not booru.local else []
     parent = db.get(Post, post.parent_id) if post.parent_id else None
     in_pools = [(pool, *pools.beside(db, pool, post, highest)) for pool in pools.of_post(db, post)] if booru.local else []
+    from .. import artists
     return render(request, "post.html", user, booru=booru, post=post, tags=found, typed=tags.typed(found), q=q, newer=newer,
+                  by_artists=artists.by_line(db, post),
                   parent=parent if parent and parent.status == "live" and parent.rating in highest else None,
                   parent_number=parent.number if parent and parent.status != "removed" else None,
                   children=pools.children(db, post, highest), in_pools=in_pools,

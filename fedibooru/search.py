@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, aliased
 
 from .config import RATINGS, settings
 from .files import MEDIA_TYPES
-from .models import Booru, Favourite, Flag, PoolPost, Post, PostTag, Tag, TagAlias, User
+from .models import ArtistName, ArtistUnlink, Booru, Favourite, Flag, PoolPost, Post, PostTag, Tag, TagAlias, User
 from .tags import PREFIXES, clean_name
 
 MOST_COUNTED = 10_000             # beyond this many results, we only say "more than"
@@ -137,6 +137,12 @@ def _tags(names: list[str], booru: Booru | None):
     # An alias finds the tag it stands for, in each booru that has it.
     match = (Tag.name.in_(plain) | exists().where(TagAlias.booru_id == Tag.booru_id, TagAlias.new_name == Tag.name,
                                                   TagAlias.old_name.in_(plain))) if plain else None
+    if plain:
+        # Any name of an artist finds their tags under their other names, in boorus not unlinked from their page.
+        same = select(ArtistName.artist_id).where(ArtistName.name.in_(plain))
+        match = match | ((Tag.type == "artist") & exists().where(
+            ArtistName.name == Tag.name, ArtistName.artist_id.in_(same),
+            ~exists().where(ArtistUnlink.artist_id == ArtistName.artist_id, ArtistUnlink.booru_id == Tag.booru_id)))
     for name in names:
         if "*" in name:
             like = name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_").replace("*", "%")

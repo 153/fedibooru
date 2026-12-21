@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% from "macros.html" import token, person, when %}
+{% block title %}Artist claims{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Artist claims</h1>
+<p class="meta"><a href="/admin">Admin</a>. People saying an artist's page is theirs. Check before you agree: once you do, they can change and lock the page and lift a do-not-post.</p>
+<ul class="rows">{% for c in rows %}<li>{{ person(c.user) }} says they are <a href="/artist/{{ c.artist.name|urlencode }}">{{ c.artist.name|words }}</a> <span class="meta">{{ when(c.created_at) }}</span>
+  {% if c.text %}<div class="text">{{ c.text|text }}</div>{% endif %}
+  <form method="post" action="/admin/artists/{{ c.id }}" class="inline">{{ token(csrf) }}<button name="action" value="approve">Agree</button> <button class="plain" name="action" value="decline">Turn down</button></form></li>
+{% else %}<li class="empty">None waiting.</li>{% endfor %}</ul>
+{% endblock %}

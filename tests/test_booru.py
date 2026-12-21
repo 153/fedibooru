@@ -1471,3 +1471,78 @@ def test_messages_here(admin, ann, bob, guest):
     assert "Hi ann" not in ann.get(f"/messages/{bob.name}") and "Hi ann" in bob.get(f"/messages/{ann.name}")
     assert ann.post(f"/messages/{ann.name}", page="/messages", text="me").status_code == 400
     assert ann.post(f"/messages/{bob.name}", page="/messages", text="   ").status_code == 400
+
+
+def test_artist_pages(admin, ann, bob, guest):
+    one, two = ann.booru(), bob.booru()
+    ann.upload(one, "artist:mei_tan cat")
+    bob.upload(two, "artist:meitan dog")
+    page = guest.get("/artist/mei_tan")
+    assert "Nobody has started a page" in page and one.title() in page and two.title() not in page
+    assert guest.c.get("/artist/nobody_at_all").status_code == 404
+    assert f"/artist/mei_tan" in guest.get(f"/b/{one}/1")                    # the tag list links to it
+    assert ann.post("/artist/mei_tan", page="/artist/mei_tan", new_name="mei_tan", other_names="meitan",
+                    about="Draws cats.", label=["Site"], value=["javascript:alert(1)"]).status_code == 400
+    ann.post("/artist/mei_tan", page="/artist/mei_tan", new_name="mei_tan", other_names="meitan  めい",
+             about="Draws cats.", label=["Site", ""], value=["https://example.com/mei", ""], account="@mei@example.social")
+    page = guest.get("/artist/meitan")                                         # another name leads to the page
+    assert "Draws cats." in page and one.title() in page and two.title() in page and "@mei@example.social" in page
+    assert "めい" in page and "example.com/mei" in page
+    assert sorted(found(None, "artist:meitan")) == [1, 1] and sorted(found(None, "mei_tan")) == [1, 1]
+    assert found(two, "めい") == [1]                                            # any name finds their work anywhere
+    assert "mei_tan" in guest.get("/artists?q=mei") and "mei_tan" in guest.get("/artists?start=m")
+    assert bob.post("/artist/other_one", page="/artists", new_name="other_one", other_names="meitan").status_code == 409
+
+    # Every version is kept, and one can go back.
+    bob.post("/artist/mei_tan", page="/artist/mei_tan", new_name="mei_tan", other_names="meitan めい", about="Spam!",
+             label=["Site"], value=["https://example.com/mei"], account="mei@example.social")
+    assert "Spam!" in guest.get("/artist/mei_tan")
+    with SessionLocal() as db:
+        from fedibooru.models import Artist, ArtistVersion
+        artist_id = db.scalar(select(Artist.id).where(Artist.name == "mei_tan"))
+        first = db.scalar(select(ArtistVersion.id).where(ArtistVersion.artist_id == artist_id).order_by(ArtistVersion.id))
+    assert "Go back to this" in ann.get("/artist/mei_tan/history")
+    ann.post("/artist/mei_tan/revert", page="/artist/mei_tan/history", version=str(first))
+    assert "Draws cats." in guest.get("/artist/mei_tan") and "Spam!" not in guest.get("/artist/mei_tan")
+
+    # Locking.
+    admin.post("/artist/mei_tan/manage", page="/artist/mei_tan", action="lock")
+    assert bob.post("/artist/mei_tan", page="/artist/mei_tan", new_name="mei_tan", about="x").status_code == 403
+    assert bob.post("/artist/mei_tan/manage", page="/artist/mei_tan", action="unlock").status_code == 403
+
+    # Claiming it.
+    bob.post("/artist/mei_tan/manage", page="/artist/mei_tan", action="claim", reason="My site links here.")
+    assert "told the admins" in bob.get("/artist/mei_tan")
+    claims = admin.get("/admin/artists")
+    assert "My site links here." in claims and bob.name in claims
+    with SessionLocal() as db:
+        from fedibooru.models import ArtistClaim
+        claim_id = db.scalar(select(ArtistClaim.id).where(ArtistClaim.artist_id == artist_id))
+    assert ann.post(f"/admin/artists/{claim_id}", page="/artist/mei_tan", action="approve").status_code == 403
+    admin.post(f"/admin/artists/{claim_id}", page="/admin/artists", action="approve")
+    post = guest.get(f"/b/{one}/1")
+    assert "<dt>Artist</dt>" in post and "Uploaded by" in post and "mei_tan" in guest.get(f"/u/{bob.name}")
+    bob.post("/artist/mei_tan", page="/artist/mei_tan", new_name="mei_tan", other_names="meitan めい", about="It's me, Mei.",
+             label=["Site"], value=["https://example.com/mei"], account="mei@example.social")
+    assert "It&#x27;s me, Mei." in guest.get("/artist/mei_tan")                # the artist can edit while it's locked
+
+    # Do not post.
+    assert bob.post("/artist/mei_tan/manage", page="/artist/mei_tan", action="dnp").status_code == 403
+    admin.post("/artist/mei_tan/manage", page="/artist/mei_tan", action="dnp", reason="Asked on 2026-12-01.")
+    assert "Do not post." in guest.get("/artist/mei_tan") and "do not post" in guest.get("/artists?q=mei")
+    assert "asked that their work not be posted" in ann.upload(one, "artist:mei_tan bird", status=403)
+    assert "asked" in bob.upload(two, "artist:meitan bird", status=403)          # under another name, in another booru
+    ann.upload(one, "mei_tan bird", status=403)                                  # the tag is an artist's here already
+    ann.upload(one, "bird")
+    assert ann.edit(f"/b/{one}/2", "bird artist:めい", "bird").status_code == 403
+    bob.post("/artist/mei_tan/manage", page="/artist/mei_tan", action="allow")   # the artist can lift it
+    ann.upload(one, "artist:mei_tan bird")
+
+    # A booru whose tag of that name is someone else.
+    admin.post("/artist/mei_tan/manage", page="/artist/mei_tan", action="unlink", booru=two)
+    page = guest.get("/artist/mei_tan")
+    assert "Someone else of the same name" in page and sorted(found(None, "artist:mei_tan")) == [1, 3]   # only one's
+    assert found(two, "mei_tan") == []
+    assert "<dt>Artist</dt>" not in guest.get(f"/b/{two}/1")
+    admin.post("/artist/mei_tan/manage", page="/artist/mei_tan", action="link", booru=two)
+    assert found(two, "mei_tan") == [1]
