@@ -8,7 +8,7 @@ import unicodedata
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .config import settings
+from .config import DEFAULTS, settings
 from .errors import ServiceError
 from .models import Booru, Post, PostTag, Tag
 
@@ -16,8 +16,9 @@ TYPES = ("artist", "character", "series", "general", "meta")          # in the o
 PREFIXES = {**{t: t for t in TYPES}, "copyright": "series", "species": "general"}
 # These mean something in a search, so a tag that starts like this could never be found.
 SEARCH_WORDS = ("rating", "user", "source", "score", "width", "height", "id", "order", "fav", "date", "size", "file")
-# What these stand for is forbidden on every booru (DESIGN.md, section 6). Nothing turns this off.
-FORBIDDEN = frozenset("loli lolicon lolita_hentai shota shotacon toddlercon child_porn child_pornography csam cp jailbait".split())
+# What these stand for is forbidden on every booru (DESIGN.md, section 6). The list is a setting, forbidden_tags; admins
+# can change it on the admin page. This is what it starts as.
+DEFAULT_FORBIDDEN = tuple(DEFAULTS["forbidden_tags"].split())
 MAX_LENGTH = 100
 UNTAGGED = "tagme"
 
@@ -46,8 +47,13 @@ def parse(text: str) -> dict[str, str | None]:
     return found
 
 
+def forbidden() -> frozenset[str]:
+    """The tags that can't be used here, as the admins have set them."""
+    return frozenset(clean_name(t) for t in settings.forbidden_tags.split()) - {""}
+
+
 def check(names) -> None:
-    if bad := FORBIDDEN.intersection(names):
+    if bad := forbidden().intersection(names):
         raise ServiceError(f"“{sorted(bad)[0]}” is forbidden here, and so is what it stands for.", 403)
     if len(names) > settings.max_tags:
         raise ServiceError(f"A post can have up to {settings.max_tags} tags.")

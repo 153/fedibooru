@@ -278,11 +278,21 @@ def drop_digits(db: Session, user: User, booru: Booru) -> None:
 # ---- the server's highest rating -----------------------------------------------------------------------------
 
 
-def load_server_rating(db: Session) -> None:
-    """An admin's choice, saved in the database, wins over config.toml."""
+def load_admin_settings(db: Session) -> None:
+    """What admins chose on the admin page, saved in the database, wins over config.toml."""
     row = db.get(KeyValue, "max_rating")
     if row and row.value in RATINGS:
         settings.max_rating = row.value
+    if row := db.get(KeyValue, "forbidden_tags"):
+        settings.forbidden_tags = row.value
+
+
+def _save(db: Session, key: str, value: str) -> None:
+    row = db.get(KeyValue, key)
+    if row:
+        row.value = value
+    else:
+        db.add(KeyValue(key=key, value=value))
 
 
 def set_server_rating(db: Session, user: User, rating: str) -> int:
@@ -299,12 +309,28 @@ def set_server_rating(db: Session, user: User, rating: str) -> int:
     for booru in db.scalars(select(Booru).where(Booru.local, Booru.max_rating.in_(above))):
         booru.max_rating = rating
         lowered += 1
-    row = db.get(KeyValue, "max_rating")
-    if row:
-        row.value = rating
-    else:
-        db.add(KeyValue(key="max_rating", value=rating))
+    _save(db, "max_rating", rating)
     log(db, None, user, f"set the highest rating on this server to {rating}, from {settings.max_rating}")
     db.commit()
     settings.max_rating = rating
     return lowered
+
+
+def set_forbidden_tags(db: Session, user: User, text: str) -> tuple[list[str], list[str]]:
+    """Change the tags nobody here can use. Returns those added and those taken off."""
+    from . import tags
+    if not user.is_admin:
+        raise ServiceError("Only admins can do that.", 403)
+    wanted = sorted({tags.clean_name(t) for t in re.split(r"[\s,]+", text or "")} - {""})
+    if len(wanted) > 1000:
+        raise ServiceError("That's more than 1,000 tags.")
+    before = tags.forbidden()
+    added, removed = [t for t in wanted if t not in before], sorted(before - set(wanted))
+    if not (added or removed):
+        return [], []
+    _save(db, "forbidden_tags", " ".join(wanted))
+    said = "; ".join(part for part in (added and "added " + ", ".join(added), removed and "took off " + ", ".join(removed)) if part)
+    log(db, None, user, f"changed the forbidden tags: {said}")
+    db.commit()
+    settings.forbidden_tags = " ".join(wanted)
+    return added, removed

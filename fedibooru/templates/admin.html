@@ -10,6 +10,13 @@
   </fieldset>
   <p class="hint">This goes for every booru here and for what's copied from other servers. Above safe, people must say they're adults before they see more. Check your host's rules and the law where you are first. Lowering it brings down boorus that allow more; their posts stay, but are hidden above the new limit.</p>
   <button>Save</button></form>
+<h2 id="forbidden">Forbidden tags</h2>
+<p>Nobody here can put these on a post, and posts that have them aren't copied from other servers or imported. They stand for what's forbidden on every booru here.</p>
+{% if missing %}<p class="flash bad">Taken off the usual list: {{ missing|join(', ') }}. Posts with {{ 'it' if missing|length == 1 else 'them' }} can now be added and copied here. The rule on the About page still forbids sexual content involving minors; you'll have to catch it by hand.</p>{% endif %}
+<form method="post" action="/admin/forbidden" class="stack">{{ token(csrf) }}
+  <label>Tags <textarea name="forbidden" rows="3" autocapitalize="off" spellcheck="false">{{ forbidden|join(' ') }}</textarea>
+    <span class="hint">Separated by spaces. Posts that already have a tag you add stay until someone removes them.</span></label>
+  <p><button>Save</button>{% if missing %} <button class="plain" name="defaults" value="true">Put back the usual list</button>{% endif %}</p></form>
 <h2>People</h2>
 <form method="post" action="/admin/person" class="inline-form">{{ token(csrf) }}<label>Name <input name="who" placeholder="name, or name@server" autocapitalize="off" required></label>
 <label>Action <select name="action"><option value="suspend">suspend</option><option value="restore">lift the suspension</option><option value="admin">make an admin</option></select></label><button>Do it</button></form>

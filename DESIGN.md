@@ -116,7 +116,10 @@ Hosting strangers' pictures is the riskiest part of this project, so these are i
 - The server's admin sets the highest rating allowed, and each booru can be stricter. **The default is safe only.**
 - Visitors see safe posts. Others are shown only to people who say they're adults and turn them on. They're sent to
   other software marked `sensitive`.
-- Sexual content involving minors, drawn or not, is forbidden on every booru, and no setting allows it.
+- Sexual content involving minors, drawn or not, is forbidden on every booru, and no setting allows it. Tags that stand
+  for it can't be used, and posts with them aren't copied or imported. That list is the setting `forbidden_tags`, which
+  admins can change on the admin page, even taking off the usual ones; the page warns when they have, and the change
+  is in the public moderation log. The rule itself doesn't change.
 - Anyone can report a post, without an account. Reports go to the booru's moderators **and** the server's admins.
 - Removing a post deletes its file and thumbnails, asks other servers to do the same, and can ban the file's hash so
   that it can't come back.

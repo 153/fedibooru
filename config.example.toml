@@ -11,6 +11,11 @@
 # on the admin page too; once they have, their choice wins over this.
 # max_rating = "safe"
 
+# Tags that can't be put on a post, nor be copied or imported: what they stand for is forbidden on every booru. Admins
+# can change the list on the admin page too; once they have, their list wins over this one.
+# forbidden_tags = ["loli", "lolicon", "lolita_hentai", "shota", "shotacon", "toddlercon", "child_porn",
+#                   "child_pornography", "csam", "cp", "jailbait"]
+
 # booru_creation = "members"     # or "admins"
 # boorus_per_day = 3             # per member
 # newcomer_uploads = 3           # approved uploads to a booru before someone is no longer reviewed there

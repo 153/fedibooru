@@ -34,7 +34,7 @@ async def lifespan(app: FastAPI):
     with SessionLocal() as db:
         instance_keys(db)
         bot(db)
-        boorus.load_server_rating(db)
+        boorus.load_admin_settings(db)
     if settings.secret_is_random:
         log.warning("No secret is set in config.toml, so everyone will be logged out when the server restarts.")
     if settings.delivery:

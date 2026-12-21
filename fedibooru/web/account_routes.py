@@ -7,7 +7,7 @@ from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import accounts, boorus, captcha, ratelimit, reports
+from .. import accounts, boorus, captcha, ratelimit, reports, tags
 from ..config import settings
 from ..db import get_db
 from ..errors import ServiceError
@@ -176,7 +176,8 @@ def admin_page(request: Request, user: User = Depends(require_admin), db: Sessio
                         .order_by(User.id.desc()).limit(100)).all()
     return render(request, "admin.html", user, people=people, blocked=db.scalars(select(BlockedServer).order_by(BlockedServer.domain)).all(),
                   total=db.scalar(select(func.count()).select_from(User).where(User.local, User.is_bot.is_(False), User.deleted.is_(False))),
-                  used=used(db))
+                  used=used(db), forbidden=sorted(tags.forbidden()),
+                  missing=[t for t in tags.DEFAULT_FORBIDDEN if t not in tags.forbidden()])
 
 
 @router.post("/admin/rating", dependencies=FORM)
@@ -185,6 +186,16 @@ def admin_rating(request: Request, rating: str = Form(""), user: User = Depends(
     flash(request, f"Posts here can now be rated up to {rating}."
           + (f" {lowered} {'booru that allowed more was' if lowered == 1 else 'boorus that allowed more were'} brought down to it." if lowered else ""))
     return back_to("/admin#rating")
+
+
+@router.post("/admin/forbidden", dependencies=FORM)
+def admin_forbidden(request: Request, forbidden: str = Form(""), defaults: bool = Form(False), user: User = Depends(require_admin),
+                    db: Session = Depends(get_db)):
+    from ..tags import DEFAULT_FORBIDDEN
+    added, removed = boorus.set_forbidden_tags(db, user, " ".join(DEFAULT_FORBIDDEN) if defaults else forbidden)
+    said = [f"Added {', '.join(added)}." if added else "", f"Took off {', '.join(removed)}." if removed else ""]
+    flash(request, " ".join(s for s in said if s) or "Nothing changed.")
+    return back_to("/admin#forbidden")
 
 
 @router.post("/admin/person", dependencies=FORM)

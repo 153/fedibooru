@@ -63,7 +63,7 @@ def tag_names(given: list) -> dict[str, str | None]:
             name = name.replace(":", "_", 1)                 # it would mean something else in a search
         if name:
             found[name] = kind or found.get(name)
-    if bad := tags.FORBIDDEN.intersection(found):
+    if bad := tags.forbidden().intersection(found):
         raise ServiceError(f"has the forbidden tag {sorted(bad)[0]}")
     if len(found) > 1:
         found.pop(tags.UNTAGGED, None)

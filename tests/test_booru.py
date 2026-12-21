@@ -475,7 +475,7 @@ def test_server_rating(admin, ann):
         assert "set the highest rating on this server to questionable" in admin.get("/log")
         settings.max_rating = "safe"                          # as config.toml would have it after a restart
         with SessionLocal() as db:
-            booru_rules.load_server_rating(db)
+            booru_rules.load_admin_settings(db)
         assert settings.max_rating == "questionable"
         admin.post("/admin/rating", page="/admin", rating="loud")
         assert settings.max_rating == "questionable"
@@ -542,3 +542,34 @@ def test_search_by_file(ann):
     assert found(b, "file:exe") == []
     assert "can't be a tag" in ann.upload(b, "file:png", status=400).replace("&#39;", "'")
     assert "file:png" in ann.get("/help")
+
+
+def test_forbidden_tags(admin, ann):
+    from fedibooru import boorus as booru_rules
+    from fedibooru.config import DEFAULTS, _parse
+    start = settings.forbidden_tags
+    try:
+        assert _parse("forbidden_tags", ["a", "b c"], DEFAULTS["forbidden_tags"]) == "a b c"
+        b = ann.booru()
+        assert ann.upload(b, "cp art", status=403)
+        assert ann.post("/admin/forbidden", page="/help", forbidden="").status_code == 403
+        page = admin.get("/admin")
+        assert "Taken off the usual list" not in page and "jailbait" in page
+        admin.post("/admin/forbidden", page="/admin", forbidden=" ".join(t for t in tags.DEFAULT_FORBIDDEN if t != "cp") + " Gore_Pics,")
+        page = admin.get("/admin").replace("&#39;", "'")
+        assert "Added gore_pics. Took off cp." in page and "Taken off the usual list: cp." in page
+        assert load(ann.upload(b, "cp art"))[1] == ["art", "cp"]
+        assert ann.upload(b, "gore_pics", status=403) and ann.upload(b, "loli", status=403)
+        assert "changed the forbidden tags: added gore_pics; took off cp" in admin.get("/log")
+        settings.forbidden_tags = DEFAULTS["forbidden_tags"]          # as after a restart
+        with SessionLocal() as db:
+            booru_rules.load_admin_settings(db)
+        assert "cp" not in tags.forbidden() and "gore_pics" in tags.forbidden()
+        admin.post("/admin/forbidden", page="/admin", defaults="true")
+        assert tags.forbidden() == frozenset(tags.DEFAULT_FORBIDDEN)
+        assert "Taken off the usual list" not in admin.get("/admin")
+    finally:
+        with SessionLocal() as db:
+            db.query(booru_rules.KeyValue).filter_by(key="forbidden_tags").delete()
+            db.commit()
+        settings.forbidden_tags = start

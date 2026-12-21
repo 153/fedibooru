@@ -25,6 +25,8 @@ DEFAULTS: dict[str, Any] = {
     "captcha": True,
     # what may be posted
     "max_rating": "safe",         # the highest rating any booru here can allow, and that's copied from elsewhere
+    # tags that can't be put on a post, nor come from elsewhere: what they stand for is forbidden (DESIGN.md, section 6)
+    "forbidden_tags": "loli lolicon lolita_hentai shota shotacon toddlercon child_porn child_pornography csam cp jailbait",
     # limits
     "booru_creation": "members",  # or "admins"
     "boorus_per_day": 3,
@@ -49,6 +51,8 @@ DEFAULTS: dict[str, Any] = {
 
 
 def _parse(key: str, value: Any, default: Any) -> Any:
+    if key == "forbidden_tags" and isinstance(value, list):        # a TOML list of tags, or one string of them
+        value = " ".join(str(v) for v in value)
     try:
         if isinstance(default, bool):
             if isinstance(value, str):
@@ -84,6 +88,7 @@ class Settings:
     open_signups: bool
     captcha: bool
     max_rating: str
+    forbidden_tags: str
     booru_creation: str
     boorus_per_day: int
     newcomer_uploads: int

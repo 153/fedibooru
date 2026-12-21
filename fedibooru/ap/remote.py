@@ -362,7 +362,7 @@ def store_post(db: Session, booru: Booru, data: dict) -> Post | None:
         return None
     names = tag_names(data.get("booruTags"))
     unwanted = (RATINGS.index(rating) > RATINGS.index(settings.max_rating) or posts.is_banned(db, sha256)
-                or tags.FORBIDDEN.intersection(names))
+                or tags.forbidden().intersection(names))
     if unwanted:
         if post is not None and post.status == "live":
             posts.drop(db, post, "")
