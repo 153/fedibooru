@@ -153,6 +153,7 @@ main.front { max-width: 46rem; margin: 0 auto; padding-top: 12vh; text-align: ce
 .front-title a { color: inherit; text-decoration: none; } .front-title a:hover { text-decoration: underline; }
 .front-title .logo { height: 1em; width: auto; vertical-align: -.12em; border-radius: 6px; }
 .front-about { color: var(--faint); margin: 0 0 1rem; }
+.front-home { margin: 1.5rem 0 0; font-size: .95rem; } .front-home .sep { color: var(--faint); margin: 0 .3rem; }
 .front-links { display: flex; flex-wrap: wrap; justify-content: center; gap: .3rem 1.1rem; margin: 0 0 1.4rem; font-size: 1.05rem; }
 .front-search { display: flex; gap: .5rem; max-width: 36rem; margin: 0 auto 2rem; }
 .front-search input { flex: 1; min-width: 0; font-size: 1.2rem; padding: .6rem .8rem; }

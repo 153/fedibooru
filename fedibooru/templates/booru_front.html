@@ -26,4 +26,5 @@
 {% if booru.post_count %}<p class="counter" role="img" aria-label="{{ many(booru.post_count, 'post', 'posts') }}">
   {%- for d in '{:d}'.format(booru.post_count) %}{% if digits %}<img src="/counter/{{ digits[d|int] }}" alt="">{% else %}<span>{{ d }}</span>{% endif %}{% endfor -%}
 </p>{% else %}<p class="empty">No posts yet. <a href="{{ booru.path }}/upload">Add the first picture.</a></p>{% endif %}
+<p class="front-home"><a href="/">‹ {{ settings.name }}</a> <span class="sep">·</span> <a href="/boorus">Other boorus</a></p>
 {% endblock %}

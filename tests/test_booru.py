@@ -440,6 +440,7 @@ def test_post_counter(ann, bob, guest):
     for _ in range(3):
         ann.upload(b)
     front = guest.get(f"/b/{b}")
+    assert '<p class="front-home"><a href="/">' in front and 'href="/boorus">Other boorus</a>' in front
     assert 'class="counter" role="img" aria-label="3 posts"' in front and "<span>3</span>" in front
     assert 'class="counter"' not in guest.get(f"/b/{b}?q=tagme")
     def digit(n, name=None):
@@ -451,6 +452,7 @@ def test_post_counter(ann, bob, guest):
     r = ann.post(f"/b/{b}/counter", page=f"/b/{b}/settings", files=[digit(n, f"counter_{n}.gif") for n in range(10)])
     assert r.status_code == 303
     front = guest.get(f"/b/{b}")
+    assert '<p class="front-home"><a href="/">' in front and 'href="/boorus">Other boorus</a>' in front
     shown = re.findall(r'<img src="(/counter/[0-9a-f]{32}\.gif)" alt="">', front)
     assert len(shown) == 1 and guest.c.get(shown[0]).headers["content-type"] == "image/gif"
     assert guest.c.get("/counter/../../secret.gif").status_code == 404
@@ -631,6 +633,7 @@ def test_front_page_and_recent_comments(ann, bob, guest):
     safe = ann.upload(b, "cat")
     rude = ann.upload(b, "dog", rating="explicit")
     front = guest.get(f"/b/{b}")
+    assert '<p class="front-home"><a href="/">' in front and 'href="/boorus">Other boorus</a>' in front
     assert 'class="front"' in front and '<header class="site' not in front
     assert f'<form class="front-search" action="/b/{b}/posts"' in front and 'aria-label="2 posts"' in front
     assert f'href="/b/{b}/comments"' in front and "Log in" in front
@@ -653,6 +656,7 @@ def test_booru_css(ann, bob, guest):
     assert bob.post(f"/b/{b}/css", page=f"/b/{b}", css=good).status_code == 403
     ann.post(f"/b/{b}/css", page=settings_page, css=good)
     front = guest.get(f"/b/{b}")
+    assert '<p class="front-home"><a href="/">' in front and 'href="/boorus">Other boorus</a>' in front
     link = re.search(rf'href="(/b/{b}/style\.css\?v=\w+)"', front).group(1)
     assert link in guest.get(f"/b/{b}/posts") and link in guest.get(f"/b/{b}/tags")
     style = guest.c.get(link)
