@@ -199,3 +199,12 @@ footer.site .theme-pick input[type=color], .accent-choice input[type=color] { wi
 .chip.cd23f8f { background: #d23f8f; } .chip.c5a6b85 { background: #5a6b85; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .stack .accent-choice > input[type=color] { display: inline-block; flex: none; width: 2.4rem; max-width: none; height: 1.7rem; margin: 0; padding: 0 .1rem; }
+
+/* a booru's address on the Fediverse */
+.fedi-address { display: flex; flex-direction: column; gap: .2rem; margin: 0 0 .8rem; }
+.fedi-address .label { font-size: .8rem; color: var(--faint); }
+.fedi-address .copyable { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.fedi-address code { user-select: all; overflow-wrap: anywhere; font-size: .95rem; }
+.fedi-address .hint { font-size: .78rem; } .fedi-address .hint code { font-size: inherit; }
+main.front .fedi-address { align-items: center; margin-bottom: .6rem; }
+main.front .fedi-address .copyable { justify-content: center; }

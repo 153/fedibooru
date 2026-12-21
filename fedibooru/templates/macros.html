@@ -50,3 +50,11 @@
 
 {% macro log_list(rows, show_booru=false) %}
 <ul class="rows">{% for r in rows %}<li>{{ person(r.user) }} {{ r.action }}{% if show_booru and r.booru %} in <a href="{{ r.booru.path }}">{{ r.booru.title }}</a>{% endif %} <span class="meta">{{ when(r.created_at) }}</span></li>{% else %}<li>Nothing yet.</li>{% endfor %}</ul>{% endmacro %}
+
+{# A booru's address on the Fediverse, to copy into Lemmy, Mastodon or another Fedibooru. The button needs scripts;
+   without them, one click on the address selects it. #}
+{% macro fedi_address(booru) %}<div class="fedi-address">
+  <span class="label">On the Fediverse</span>
+  <span class="copyable"><code>{{ booru.address }}</code><button type="button" class="small plain" data-copy="{{ booru.address }}" hidden>Copy</button></span>
+  <span class="hint">On Mastodon, search for <code>@{{ booru.name }}@{{ booru.domain }}</code></span>
+</div>{% endmacro %}

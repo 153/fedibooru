@@ -1,11 +1,12 @@
-{% extends "base.html" %}{% from "macros.html" import grid, tag_side, pager, token %}
+{% extends "base.html" %}{% from "macros.html" import grid, tag_side, pager, token, fedi_address %}
 {% block title %}{{ q ~ ' - ' if q }}{{ booru.title if booru else settings.name }}{% endblock %}
 {% block main %} class="sided"{% endblock %}
 {% block content %}
 {% set path = booru.catalog if booru else '/posts' %}
 <aside>
   {% if booru %}
-  {% if booru.description %}<p>{{ booru.description }}</p>{% endif %}
+  {% if booru.description and booru.description|trim|lower != booru.title|trim|lower %}<p>{{ booru.description }}</p>{% endif %}
+  {{ fedi_address(booru) }}
   <form method="post" action="{{ booru.path }}/follow">{{ token(csrf) }}
     {% if follow %}<button name="action" value="unfollow">{{ 'Following' if follow.accepted else 'Asked to follow' }} (stop)</button>
     {% else %}<button name="action" value="follow">Follow</button>{% endif %}</form>

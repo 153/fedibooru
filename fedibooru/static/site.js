@@ -294,3 +294,18 @@ document.querySelectorAll("form[enctype]:not([data-upload])").forEach((form) => 
   setTimeout(() => { button.disabled = true; });
 }));
 window.addEventListener("pageshow", () => document.querySelectorAll("form[enctype] button").forEach((b) => { b.disabled = false; }));
+
+// Copy buttons, such as the one beside a booru's address.
+document.querySelectorAll("button[data-copy]").forEach((button) => {
+  button.hidden = false;
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(button.dataset.copy);
+      button.textContent = "Copied";
+    } catch {
+      getSelection().selectAllChildren(button.previousElementSibling);    // the older way, or by hand
+      button.textContent = document.execCommand("copy") ? "Copied" : "Press Ctrl+C";
+    }
+    setTimeout(() => { button.textContent = "Copy"; }, 2000);
+  });
+});

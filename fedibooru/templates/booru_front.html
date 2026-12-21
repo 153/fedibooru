@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "macros.html" import token %}
+{% extends "base.html" %}{% from "macros.html" import token, fedi_address %}
 {#- A booru's front page, as on the old boorus: its name, its links, a big search box and the post counter. The usual
     header would only repeat them. -#}
 {% block title %}{{ booru.title }}{% endblock %}
@@ -6,7 +6,7 @@
 {% block main %} class="front"{% endblock %}
 {% block content %}
 <h1 class="front-title">{% if booru.logo_src %}<img class="logo" src="{{ booru.logo_src }}" alt=""> {% endif %}<a href="{{ booru.catalog }}">{{ booru.title }}</a></h1>
-{% if booru.description %}<p class="front-about">{{ booru.description }}</p>{% endif %}
+{% if booru.description and booru.description|trim|lower != booru.title|trim|lower %}<p class="front-about">{{ booru.description }}</p>{% endif %}
 <nav class="front-links" aria-label="{{ booru.title }}">
   <a href="{{ booru.catalog }}">Posts</a>
   <a href="{{ booru.path }}/comments">Comments</a>
@@ -26,6 +26,7 @@
 {% if booru.post_count %}<p class="counter" role="img" aria-label="{{ many(booru.post_count, 'post', 'posts') }}">
   {%- for d in '{:d}'.format(booru.post_count) %}{% if digits %}<img src="/counter/{{ digits[d|int] }}" alt="">{% else %}<span>{{ d }}</span>{% endif %}{% endfor -%}
 </p>{% else %}<p class="empty">No posts yet. <a href="{{ booru.path }}/upload">Add the first picture.</a></p>{% endif %}
+{{ fedi_address(booru) }}
 {% if user %}<form method="post" action="{{ booru.path }}/follow" class="front-follow">{{ token(csrf) }}
   {% if follow %}<button class="plain" name="action" value="unfollow">{{ 'Following' if follow.accepted else 'Asked to follow' }} (stop)</button>
   {% else %}<button class="plain" name="action" value="follow">Follow</button>{% endif %}</form>{% endif %}

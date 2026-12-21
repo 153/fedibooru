@@ -705,3 +705,17 @@ def test_themes_and_accents(ann, guest):
     light = re.search(r"\[data-theme=light\], \[data-theme=paper\] \{ --accent: (#\w+)", css.text).group(1)
     assert all(themes.contrast(light, bg) >= 4.5 for bg in themes.LIGHT_BACKGROUNDS)
     assert guest.c.get("/accent/FFFF66.css").status_code == 404 and guest.c.get("/accent/nope.css").status_code == 404
+
+
+def test_booru_address_is_shown(ann, guest):
+    b = ann.booru()
+    for page in (f"/b/{b}", f"/b/{b}/posts"):
+        shown = guest.get(page)
+        assert f'<code>!{b}@testserver</code><button type="button" class="small plain" data-copy="!{b}@testserver" hidden>Copy</button>' in shown
+        assert f"<code>@{b}@testserver</code>" in shown
+    ann.post(f"/b/{b}/settings", page=f"/b/{b}/settings", title="Giko Booru", description=" giko booru ", max_rating="safe",
+             upload_policy="anyone", comment_policy="anyone", listed="true")
+    assert "<p> giko booru </p>" not in guest.get(f"/b/{b}/posts")      # only the title again: not shown twice
+    ann.post(f"/b/{b}/settings", page=f"/b/{b}/settings", title="Giko Booru", description="Cats from the old boards",
+             max_rating="safe", upload_policy="anyone", comment_policy="anyone", listed="true")
+    assert "<p>Cats from the old boards</p>" in guest.get(f"/b/{b}/posts")
