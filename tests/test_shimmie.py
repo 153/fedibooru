@@ -14,13 +14,16 @@ from fedibooru.models import Booru, Comment
 from test_booru import Person, count, found, load
 
 
-def pack(path, items, end=True, **head):
+def pack(path, items, end=True, aliases=None, implications=None, **head):
     with tarfile.open(path, "w") as tar:
         def put(name, data):
             info = tarfile.TarInfo(name)
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
         put("shimmie.json", json.dumps({"format": shimmie.FORMAT, "version": 1, "posts": len(items), **head}).encode())
+        if aliases is not None:
+            put("aliases.json", json.dumps(aliases).encode())
+            put("implications.json", json.dumps(implications or []).encode())
         for about, data in items:
             put(f"posts/{about['id']}.json", json.dumps(about).encode())
             put(f"posts/{about['id']}.png", data)
@@ -97,3 +100,22 @@ def test_files_that_cant_be_used(ann, tmp_path, capsys):
     for args, why in ((["nothing", "--as", ann.name], "no booru"), ([b, "--as", "nobody"], "no account"), ([b, "--as", ann.name, "--user", "x"], "OLD=NEW")):
         with pytest.raises(SystemExit, match=why):
             cli.main(["import-shimmie", whole, *args])
+
+
+def test_import_aliases(ann, tmp_path, capsys):
+    b = ann.booru()
+    ann.upload(b, "kitty")                                   # imported before, with the old name
+    items = [(old(7, "kitty artist:Mei_Chan"), picture()), (old(8, "meichan"), picture())]
+    file = pack(tmp_path / "a.tar", items, aliases=[["kitty", "cat"], ["meichan", "mei_chan"], ["two words", "x"], ["a", "b c"]],
+                implications=[["cat", "animal"], ["kitty", "pet"]])
+    cli.main(["import-shimmie", file, b, "--as", ann.name, "--check"])
+    assert "2 tag aliases would be added" in capsys.readouterr().out
+    cli.main(["import-shimmie", file, b, "--as", ann.name])
+    said = capsys.readouterr().out
+    assert "2 tag aliases added" in said and "Left out: a → b c" in said and "2 auto tags added, as implications" in said
+    assert set(found(b, "cat")) == set(found(b, "kitty")) == {1, 2} and set(found(b, "mei_chan")) == {2, 3}
+    assert load(f"/b/{b}/2")[1] == ["mei_chan", "animal", "cat", "pet"]          # artist:Mei_Chan stayed an artist
+    assert load(f"/b/{b}/1")[1] == ["animal", "cat", "pet"]       # kitty → pet came after kitty → cat: it's cat → pet
+    cli.main(["import-shimmie", file, b, "--as", ann.name])
+    said = capsys.readouterr().out
+    assert "tag alias" not in said and "auto tag" not in said and "Left out: a → b c" in said

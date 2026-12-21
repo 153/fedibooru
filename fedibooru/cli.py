@@ -96,6 +96,12 @@ def _import_shimmie(args) -> None:
     for problem in r.problems:
         print(problem)
     would = "would be " if args.check else ""
+    if r.aliases:
+        print(f"{r.aliases} tag {'alias' if r.aliases == 1 else 'aliases'} {would}added.")
+    if r.implications:
+        print(f"{r.implications} auto {'tag' if r.implications == 1 else 'tags'} {would}added, as implications.")
+    for problem in r.aliases_skipped[:20]:
+        print(f"Left out: {problem}")
     print(f"{many(r.added, 'post')} {would}added to {address}, {'with' if r.kept_numbers else 'without'} their numbers from Shimmie.")
     if r.already:
         print(f"{r.already} {'was' if r.already == 1 else 'were'} here already.")

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from .config import RATINGS, settings
 from .files import MEDIA_TYPES
-from .models import Booru, Favourite, Post, PostTag, Tag, User
+from .models import Booru, Favourite, Post, PostTag, Tag, TagAlias, User
 from .tags import PREFIXES, clean_name
 
 PAGE = 42
@@ -109,7 +109,9 @@ def parse(text: str) -> Query:
 def _tags(names: list[str], booru: Booru | None):
     """The ids of the tags with any of these names."""
     plain = [n for n in names if "*" not in n]
-    match = Tag.name.in_(plain) if plain else None
+    # An alias finds the tag it stands for, in each booru that has it.
+    match = (Tag.name.in_(plain) | exists().where(TagAlias.booru_id == Tag.booru_id, TagAlias.new_name == Tag.name,
+                                                  TagAlias.old_name.in_(plain))) if plain else None
     for name in names:
         if "*" in name:
             like = name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_").replace("*", "%")

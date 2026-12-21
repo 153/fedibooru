@@ -14,7 +14,7 @@
  *
  * 3. Delete this file from the server.
  *
- * What's packed: pictures (JPEG, PNG, GIF, WebP), sound (MP3) and video (MP4, WebM), tags, ratings, sources, titles,
+ * What's packed: pictures (JPEG, PNG, GIF, WebP), sound (MP3) and video (MP4, WebM), tags, tag aliases and auto tags, ratings, sources, titles,
  * dates, comments, and the names of those who posted them. What isn't: passwords, email and IP addresses, other kinds
  * of video, Flash, and posts that were in the
  * trash, private or not approved.
@@ -296,6 +296,28 @@ foreach (rows('SELECT id, name FROM users') as $row) {
 }
 put_json('shimmie.json', array('format' => 'fedibooru-shimmie-export', 'version' => 1,
     'title' => $title ? text($title[0]['value']) : '', 'posts' => $total));
+
+$aliases = array();
+try {
+    foreach (rows('SELECT oldtag, newtag FROM aliases') as $row) {
+        $aliases[] = array(text($row['oldtag']), text($row['newtag']));
+    }
+} catch (PDOException $e) {
+    // a Shimmie without the aliases extension
+}
+put_json('aliases.json', $aliases);
+
+$implications = array();
+try {
+    foreach (rows('SELECT tag, additional_tags FROM auto_tag') as $row) {
+        foreach (preg_split('/\s+/', text($row['additional_tags']), -1, PREG_SPLIT_NO_EMPTY) as $more) {
+            $implications[] = array(text($row['tag']), $more);
+        }
+    }
+} catch (PDOException $e) {
+    // a Shimmie without the Auto Tagger extension
+}
+put_json('implications.json', $implications);
 
 $kinds = array('jpg' => 1, 'jpeg' => 1, 'png' => 1, 'gif' => 1, 'webp' => 1, 'mp3' => 1, 'mp4' => 1, 'm4v' => 1, 'webm' => 1);
 // Fedibooru takes these as they are. Other kinds (Flash, other video, other sound) are counted and left out.

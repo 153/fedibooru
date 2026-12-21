@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% from "macros.html" import token, person, when %}
+{% block title %}Aliases and implications - {{ booru.title }}{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Aliases and implications</h1>
+<p>They keep {{ booru.title }}'s tags tidy. Its moderators set them. <a href="{{ booru.path }}/tags">All tags</a></p>
+<h2 id="aliases">Aliases</h2>
+<p class="hint">With <code>kitty → cat</code>, whoever types <code>kitty</code> gets <code>cat</code>, and a search for <code>kitty</code> finds <code>cat</code>. Posts that had <code>kitty</code> get <code>cat</code> when it's made.</p>
+{% if moderates %}<form method="post" class="inline-form">{{ token(csrf) }}<input type="hidden" name="action" value="alias">
+  <label>Old name <input name="first" data-tags="list" data-booru="{{ booru.handle }}" autocapitalize="off" spellcheck="false" required></label>
+  <label>becomes <input name="second" data-tags="list" data-booru="{{ booru.handle }}" autocapitalize="off" spellcheck="false" required></label>
+  <button>Add</button></form>{% endif %}
+{% if aliases %}<div class="scroll"><table><tr><th>Old name</th><th>Becomes</th><th>Made</th>{% if moderates %}<th></th>{% endif %}</tr>
+{% for a in aliases %}<tr><td>{{ a.old_name|words }}</td><td><a href="{{ link_to(booru.path, q=a.new_name) }}">{{ a.new_name|words }}</a></td>
+  <td class="meta">{% if a.user %}{{ person(a.user) }}, {% endif %}{{ when(a.created_at) }}</td>
+  {% if moderates %}<td><form method="post" class="inline">{{ token(csrf) }}<input type="hidden" name="rule" value="{{ a.id }}"><button class="small plain" name="action" value="unalias">Take away</button></form></td>{% endif %}</tr>{% endfor %}
+</table></div>{% else %}<p class="empty">None yet.</p>{% endif %}
+<h2 id="implications">Implications</h2>
+<p class="hint">With <code>kitten → cat</code>, a post tagged <code>kitten</code> gets <code>cat</code> too: those that have it now, and whenever it's tagged.</p>
+{% if moderates %}<form method="post" class="inline-form">{{ token(csrf) }}<input type="hidden" name="action" value="implication">
+  <label>A post with <input name="first" data-tags="list" data-booru="{{ booru.handle }}" autocapitalize="off" spellcheck="false" required></label>
+  <label>also gets <input name="second" data-tags="list" data-booru="{{ booru.handle }}" autocapitalize="off" spellcheck="false" required></label>
+  <button>Add</button></form>{% endif %}
+{% if implications %}<div class="scroll"><table><tr><th>A post with</th><th>Also gets</th><th>Made</th>{% if moderates %}<th></th>{% endif %}</tr>
+{% for i in implications %}<tr><td><a href="{{ link_to(booru.path, q=i.name) }}">{{ i.name|words }}</a></td><td><a href="{{ link_to(booru.path, q=i.implies) }}">{{ i.implies|words }}</a></td>
+  <td class="meta">{% if i.user %}{{ person(i.user) }}, {% endif %}{{ when(i.created_at) }}</td>
+  {% if moderates %}<td><form method="post" class="inline">{{ token(csrf) }}<input type="hidden" name="rule" value="{{ i.id }}"><button class="small plain" name="action" value="unimply">Take away</button></form></td>{% endif %}</tr>{% endfor %}
+</table></div>{% else %}<p class="empty">None yet.</p>{% endif %}
+{% endblock %}

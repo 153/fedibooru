@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import boorus, comments, files, posts, ratelimit, reports, search, tags, urls
+from .. import aliases, boorus, comments, files, posts, ratelimit, reports, search, tags, urls
 from ..accounts import find_handle
 from ..ap import remote, serialize, wants_activitypub
 from ..ap.remote import FetchError
@@ -261,6 +261,34 @@ def booru_about(request: Request, handle: str, user: User | None = Depends(curre
     rows = db.scalars(select(LogEntry).where(LogEntry.booru_id == booru.id).order_by(LogEntry.id.desc()).limit(50)).all()
     return render(request, "booru_about.html", user, booru=booru, rows=rows, moderates=boorus.moderates(db, user, booru),
                   moderators=[r.user for r in boorus.people(db, booru) if r.role == "moderator"])
+
+
+@router.get("/b/{handle}/aliases")
+def aliases_page(request: Request, handle: str, user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    found_aliases, found_implications = aliases.lists(db, booru)
+    return render(request, "aliases.html", user, booru=booru, aliases=found_aliases, implications=found_implications,
+                  moderates=boorus.moderates(db, user, booru))
+
+
+@router.post("/b/{handle}/aliases", dependencies=FORM)
+def aliases_change(request: Request, handle: str, action: str = Form(""), first: str = Form(""), second: str = Form(""),
+                   rule: int = Form(0), user: User = Depends(require_user), db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    try:
+        if action == "alias":
+            moved = aliases.add_alias(db, user, booru, first, second)
+            flash(request, f"Saved. {moved} {'post was' if moved == 1 else 'posts were'} changed." if moved else "Saved.")
+        elif action == "implication":
+            changed = aliases.add_implication(db, user, booru, first, second)
+            flash(request, f"Saved. {changed} {'post was' if changed == 1 else 'posts were'} changed." if changed else "Saved.")
+        elif action in ("unalias", "unimply"):
+            aliases.remove(db, user, booru, "alias" if action == "unalias" else "implication", rule)
+            flash(request, "Taken away. Posts keep the tags they have.")
+    except ServiceError as e:
+        db.rollback()
+        flash(request, e.message, "bad")
+    return go(f"{booru.path}/aliases#{'implications' if action in ('implication', 'unimply') else 'aliases'}")
 
 
 @router.get("/b/{handle}/tags")

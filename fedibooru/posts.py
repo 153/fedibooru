@@ -242,6 +242,8 @@ def apply(db: Session, user: User, post: Post, put: dict[str, str | None], take:
     types = {t.name: t.type for t in tags.of(db, post)}
     removed = tags.take(db, post, take)
     added = tags.put(db, post, put, retype=moderator)
+    if back := set(added) & set(removed):                          # taken off, but put back: something here implies it
+        added, removed = [t for t in added if t not in back], [t for t in removed if t not in back]
     left = tags.names_of(db, post)
     if not left:
         added += tags.put(db, post, {tags.UNTAGGED: None}, retype=False)

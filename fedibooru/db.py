@@ -19,8 +19,15 @@ from .config import settings
 
 log = logging.getLogger("fedibooru")
 
-SCHEMA_VERSION = 1
-MIGRATIONS: dict[int, Callable] = {}
+SCHEMA_VERSION = 2
+
+
+def _aliases_and_implications(conn) -> None:
+    from .models import TagAlias, TagImplication
+    Base.metadata.create_all(conn, tables=[TagAlias.__table__, TagImplication.__table__])
+
+
+MIGRATIONS: dict[int, Callable] = {2: _aliases_and_implications}
 
 
 class Base(DeclarativeBase):

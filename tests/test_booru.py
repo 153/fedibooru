@@ -15,7 +15,7 @@ from fedibooru.app import app
 from fedibooru.config import settings
 from fedibooru.db import SessionLocal
 from fedibooru.errors import ServiceError
-from fedibooru.models import Booru, Comment, Post, Report, Tag, TagChange, User
+from fedibooru.models import Booru, Comment, Post, Report, Tag, TagAlias, TagChange, User
 
 _n = itertools.count(1)
 
@@ -101,7 +101,7 @@ def test_every_page_opens(admin, ann, guest):
     ann.post(f"{path}/comment", text="hello <b>there</b>")
     for who in (admin, ann, guest):
         for page in ("/", "/posts", "/posts?q=cat", "/boorus", "/about", "/help", "/log", f"/b/{b}", f"/b/{b}?q=cat", f"/b/{b}/about",
-                     f"/b/{b}/tags", path, f"{path}?q=cat", f"{path}/history", f"{path}/report", f"/u/{ann.name}", "/static/site.js"):
+                     f"/b/{b}/tags", f"/b/{b}/aliases", path, f"{path}?q=cat", f"{path}/history", f"{path}/report", f"/u/{ann.name}", "/static/site.js"):
             who.get(page)
     for page in ("/settings", "/sent", "/reports", "/new-booru", f"/b/{b}/upload", f"/b/{b}/settings", f"/b/{b}/review"):
         ann.get(page)
@@ -573,3 +573,54 @@ def test_forbidden_tags(admin, ann):
             db.query(booru_rules.KeyValue).filter_by(key="forbidden_tags").delete()
             db.commit()
         settings.forbidden_tags = start
+
+
+def test_aliases_and_implications(ann, bob, guest):
+    b = ann.booru()
+    page, rules = f"/b/{b}", f"/b/{b}/aliases"
+    old = ann.upload(b, "kitty artist:mei")
+    ann.upload(b, "dog")
+
+    def rule(who, action, first="", second="", **more):
+        who.post(rules, page=rules, action=action, first=first, second=second, **more)
+        return who.get(rules).replace("&#39;", "'")
+
+    assert 'name="first"' not in bob.get(rules) and "None yet" in guest.get(rules)
+    assert "moderators" in rule(bob, "alias", "kitty", "cat")
+    assert found(b, "cat") == []
+    said = rule(ann, "alias", "kitty", "cat")
+    assert "1 post was changed" in said and load(old)[1] == ["mei", "cat"] and count(b, "kitty") == 0
+    assert found(b, "kitty") == [1] and found(b, "-kitty") == [2]
+    assert "already an alias" in rule(ann, "alias", "kitty", "dog") and "alias for itself" in rule(ann, "alias", "x", "x")
+    assert "Use “cat”" in rule(ann, "alias", "kitten_", "kitty")
+    assert "Give one tag" in rule(ann, "alias", "a b", "c") and "forbidden" in rule(ann, "alias", "loli", "x")
+    # implications, several steps deep
+    assert "Saved." in rule(ann, "implication", "cat", "animal")
+    assert load(old)[1] == ["mei", "animal", "cat"]
+    rule(ann, "implication", "kitten", "kitty")                      # the alias is followed: kitten implies cat
+    rule(ann, "implication", "animal", "living_thing")
+    assert "go round in a circle" in rule(ann, "implication", "living_thing", "cat")
+    assert "already implies" in rule(ann, "implication", "kitty", "animal")
+    new = ann.upload(b, "kitten")
+    assert load(new)[1] == ["animal", "cat", "kitten", "living_thing"]
+    bob.edit(new, "kitten", "animal cat kitten living_thing")       # taking off what's implied doesn't stick
+    assert load(new)[1] == ["animal", "cat", "kitten", "living_thing"]
+    bob.edit(new, "Kitty hat", "animal cat kitten living_thing")    # the alias is followed when typed
+    assert load(new)[1] == ["animal", "cat", "hat", "living_thing"]
+    history = ann.get(f"{old}/history")
+    assert "alias: kitty → cat" in history and "implication: cat → animal" in history and "implication: animal → living_thing" in history
+    # a new alias moves the implications made on the old name
+    rule(ann, "alias", "dog", "doggo")
+    rule(ann, "implication", "puppy", "doggo")
+    said = rule(ann, "alias", "doggo", "canine")
+    assert load(f"/b/{b}/2")[1] == ["canine"] and "puppy" in said
+    assert load(ann.upload(b, "puppy"))[1] == ["canine", "puppy"] and load(ann.upload(b, "dog"))[1] == ["canine"]
+    # suggestions show an alias as old → new
+    assert {"name": "canine", "type": "general", "count": 3, "alias": "doggo"} in ann.c.get(f"/api/tags?q=dogg&booru={b}").json()
+    # taking away keeps the tags
+    with SessionLocal() as db:
+        alias = db.scalar(select(TagAlias).where(TagAlias.old_name == "kitty", TagAlias.booru_id == db.scalar(
+            select(Booru.id).where(Booru.name == b))))
+    assert "Taken away" in rule(ann, "unalias", rule=alias.id) and found(b, "kitty") == [] and found(b, "cat")
+    log = ann.get("/log").replace("&#39;", "'")
+    assert "made “kitty” an alias for “cat”, changing 1 post" in log and "took away the alias" in log

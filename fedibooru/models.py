@@ -201,6 +201,32 @@ class PostTag(Base):
     sort: Mapped[int]                                              # the post's, so that a tag's newest come first fast
 
 
+class TagAlias(Base):
+    """In a booru here, `old_name` is always written as `new_name`."""
+    __tablename__ = "tag_aliases"
+    __table_args__ = (UniqueConstraint("booru_id", "old_name"), Index("ix_tag_aliases_new", "booru_id", "new_name"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booru_id: Mapped[int] = mapped_column(ForeignKey("boorus.id"))
+    old_name: Mapped[str]
+    new_name: Mapped[str]
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    user: Mapped[User | None] = relationship()
+
+
+class TagImplication(Base):
+    """In a booru here, a post with `name` also gets `implies`."""
+    __tablename__ = "tag_implications"
+    __table_args__ = (UniqueConstraint("booru_id", "name", "implies"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booru_id: Mapped[int] = mapped_column(ForeignKey("boorus.id"), index=True)
+    name: Mapped[str]
+    implies: Mapped[str]
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    user: Mapped[User | None] = relationship()
+
+
 class TagChange(Base):
     """One entry in a post's history. Only for boorus here."""
     __tablename__ = "tag_changes"

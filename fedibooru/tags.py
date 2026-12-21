@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .config import DEFAULTS, settings
 from .errors import ServiceError
-from .models import Booru, Post, PostTag, Tag
+from .models import Booru, Post, PostTag, Tag, TagAlias, TagImplication
 
 TYPES = ("artist", "character", "series", "general", "meta")          # in the order they're listed
 PREFIXES = {**{t: t for t in TYPES}, "copyright": "series", "species": "general"}
@@ -73,8 +73,42 @@ def typed(tags: list[Tag]) -> str:
     return " ".join(t.name if t.type == "general" else f"{t.type}:{t.name}" for t in tags)
 
 
+def aliased(db: Session, booru_id: int, names) -> dict[str, str]:
+    """old name: new name, for those of these names that are aliases in this booru."""
+    names = list(names)
+    if not names:
+        return {}
+    return dict(db.execute(select(TagAlias.old_name, TagAlias.new_name)
+                           .where(TagAlias.booru_id == booru_id, TagAlias.old_name.in_(names))).all())
+
+
+def implied(db: Session, booru_id: int, names) -> set[str]:
+    """Every tag these imply in this booru, however many steps away, besides themselves."""
+    seen, todo = set(names), list(names)
+    while todo:
+        found = set(db.scalars(select(TagImplication.implies).where(TagImplication.booru_id == booru_id,
+                                                                     TagImplication.name.in_(todo)))) - seen
+        seen |= found
+        todo = list(found)
+    return seen - set(names)
+
+
+def resolve(db: Session, booru_id: int, names: dict[str, str | None], has=()) -> dict[str, str | None]:
+    """The tags to add: aliases followed, and what they and `has`, the post's other tags, imply."""
+    alias = aliased(db, booru_id, names)
+    out: dict[str, str | None] = {}
+    for name, kind in names.items():
+        out[alias.get(name, name)] = kind or out.get(alias.get(name, name))
+    for name in implied(db, booru_id, {*out, *has}):
+        out.setdefault(name, None)
+    return out
+
+
 def put(db: Session, post: Post, names: dict[str, str | None], retype: bool) -> list[str]:
-    """Add tags to a post. `retype`: whether types that are already set may be changed. Returns the new ones."""
+    """Add tags to a post. `retype`: whether types that are already set may be changed. Returns the new ones.
+    In a booru here, aliases are followed and implied tags added."""
+    if db.get(Booru, post.booru_id).local:                         # even with nothing new: something may imply what's gone
+        names = resolve(db, post.booru_id, names, names_of(db, post))
     if not names:
         return []
     known = {t.name: t for t in db.scalars(select(Tag).where(Tag.booru_id == post.booru_id, Tag.name.in_(names)))}
@@ -97,8 +131,12 @@ def put(db: Session, post: Post, names: dict[str, str | None], retype: bool) -> 
     return added
 
 
-def take(db: Session, post: Post, names) -> list[str]:
-    """Remove tags from a post. Returns those that were there."""
+def take(db: Session, post: Post, names, follow: bool = True) -> list[str]:
+    """Remove tags from a post. Returns those that were there. Taking off an alias takes off what it stands for,
+    unless `follow` is False."""
+    names = list(names)
+    if follow:
+        names += aliased(db, post.booru_id, names).values()
     gone = []
     for row, tag in db.execute(select(PostTag, Tag).join(Tag, PostTag.tag_id == Tag.id)
                                .where(PostTag.post_id == post.id, Tag.name.in_(list(names)))).all():
@@ -129,5 +167,17 @@ def suggest(db: Session, booru: Booru | None, text: str, limit: int = 10) -> lis
         query = query.where(Tag.booru_id == booru.id)
     else:
         query = query.where(Tag.booru_id.in_(select(Booru.id).where(Booru.deleted.is_(False), Booru.listed)))
-    return [{"name": n, "type": t, "count": c}
-            for n, t, c in db.execute(query.group_by(Tag.name).order_by(func.sum(Tag.count).desc(), Tag.name).limit(limit))]
+    found = [{"name": n, "type": t, "count": c}
+             for n, t, c in db.execute(query.group_by(Tag.name).order_by(func.sum(Tag.count).desc(), Tag.name).limit(limit))]
+    # Aliases that start like this, shown as old → new. Choosing one puts in the new name.
+    aliases = select(TagAlias.old_name, Tag.name, func.min(Tag.type), func.sum(Tag.count)).join(
+        Tag, (Tag.booru_id == TagAlias.booru_id) & (Tag.name == TagAlias.new_name)).where(
+        Tag.count > 0, TagAlias.old_name.like(f"{like}%", escape="\\"))
+    aliases = aliases.where(TagAlias.booru_id == booru.id) if booru is not None else aliases.where(
+        TagAlias.booru_id.in_(select(Booru.id).where(Booru.deleted.is_(False), Booru.listed)))
+    shown = {f["name"] for f in found}
+    for old, n, t, c in db.execute(aliases.group_by(TagAlias.old_name, Tag.name).order_by(func.sum(Tag.count).desc()).limit(limit)):
+        if n not in shown:
+            found.append({"name": n, "type": t, "count": c, "alias": old})
+            shown.add(n)
+    return sorted(found, key=lambda f: -f["count"])[:limit]

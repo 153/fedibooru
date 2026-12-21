@@ -1,6 +1,7 @@
 # Fedibooru design
 
-Status: 2026-12-21. Stage 1 (section 8) is built, with the differences listed in section 10. It hasn't run on a public
+Status: 2026-12-22. Stage 1 (section 8) is built, with the differences listed in section 10. Of stage 2, aliases and
+implications, video, and uploading and tagging many at once are built. It hasn't run on a public
 server, and hasn't met a real Mastodon yet. The flagship server will be [fedibooru.net](https://fedibooru.net). (Decided)
 
 Fedibooru is an image board server of the "booru" kind, where pictures are found by their tags. It federates over
@@ -61,7 +62,11 @@ paths come first. Subdomains could be an option later, without changing anyone's
 
 - Lowercase, with `_` for spaces, separated by spaces when typed.
 - Each has a type with its own colour: general, artist, character, series or meta. Typing `artist:name` sets it.
-- **Aliases** (`kitty` becomes `cat`) and **implications** (`kitten` adds `cat`) are set by a booru's moderators.
+- **Aliases** (`kitty` becomes `cat`) and **implications** (`kitten` adds `cat`) are set by a booru's moderators, on
+  its Aliases page. Making one changes the posts that have the tag now, with an entry in each post's history. A search
+  for an alias finds its tag, and suggestions show it as `kitty → cat`. Taking one away leaves posts as they are.
+  Implications can chain but not go round in a circle. They apply in boorus here: posts copied from elsewhere keep the
+  tags their home gave them.
 - Anyone who may upload may change tags. Every change is kept in a history and can be undone.
 - The tag box suggests tags as you type, with how often each is used.
 

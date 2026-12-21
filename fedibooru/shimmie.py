@@ -40,6 +40,9 @@ class Result:
     left_out: dict = field(default_factory=dict)             # what the exporter left out
     complete: bool = False
     kept_numbers: bool = True
+    aliases: int = 0                                         # added
+    aliases_skipped: list[str] = field(default_factory=list)
+    implications: int = 0
 
 
 def _when(text) -> datetime:
@@ -107,7 +110,11 @@ def run(db: Session, file: str, booru: Booru, uploader: User, people: dict[str, 
                 db.commit()
             about, seen = None, 0
             while (member := tar.next()) is not None:
-                if member.name == "end.json":
+                if member.name == "implications.json":
+                    _implications(db, booru, json.loads(_read(tar, member, 50_000_000)), check, result)
+                elif member.name == "aliases.json":
+                    _aliases(db, booru, json.loads(_read(tar, member, 50_000_000)), check, result)
+                elif member.name == "end.json":
                     result.left_out, result.complete = json.loads(_read(tar, member, 1_000_000)).get("left_out", {}), True
                 elif member.name.endswith(".json"):
                     about = json.loads(_read(tar, member, 50_000_000))
@@ -133,6 +140,47 @@ def run(db: Session, file: str, booru: Booru, uploader: User, people: dict[str, 
         result.problems.append(f"The file stops in the middle or is damaged: {e}")
         result.complete = False
     return result
+
+
+def _aliases(db: Session, booru: Booru, pairs, check: bool, result: Result) -> None:
+    """Shimmie's aliases, made before any post comes in, so that their tags are written the new way."""
+    from . import aliases
+    from .models import TagAlias
+    have = {old for old, in db.execute(select(TagAlias.old_name).where(TagAlias.booru_id == booru.id))}
+    for pair in pairs if isinstance(pairs, list) else []:
+        if not (isinstance(pair, list) and len(pair) == 2):
+            continue
+        old, new = (str(p) for p in pair)
+        if tags.clean_name(old.split(":", 1)[-1]) in have:
+            continue
+        try:
+            if check:
+                aliases.check_names(old, new)
+            else:
+                aliases.add_alias(db, None, booru, old, new, moderated=False)
+            result.aliases += 1
+        except ServiceError as e:
+            db.rollback()
+            result.aliases_skipped.append(f"{old} → {new}: {e.message}")
+
+
+def _implications(db: Session, booru: Booru, pairs, check: bool, result: Result) -> None:
+    """Shimmie's auto tags: a post with the first gets the second."""
+    from . import aliases
+    for pair in pairs if isinstance(pairs, list) else []:
+        if not (isinstance(pair, list) and len(pair) == 2):
+            continue
+        name, implies = (str(p) for p in pair)
+        try:
+            if check:
+                aliases.check_names(name, implies)
+            else:
+                aliases.add_implication(db, None, booru, name, implies, moderated=False)
+            result.implications += 1
+        except ServiceError as e:
+            db.rollback()
+            if "already implies" not in e.message:                 # from an earlier run
+                result.aliases_skipped.append(f"{name} → {implies}: {e.message}")
 
 
 def _one(db: Session, tar: tarfile.TarFile, member: tarfile.TarInfo, about: dict, booru: Booru, uploader: User,

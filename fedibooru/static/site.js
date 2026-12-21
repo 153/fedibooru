@@ -63,7 +63,7 @@ function suggestTags(field) {
       li.setAttribute("role", "option");
       li.dataset.name = tag.name;
       name.className = "tag-" + tag.type;
-      name.textContent = tag.name.replaceAll("_", " ");
+      name.textContent = (tag.alias ? tag.alias.replaceAll("_", " ") + " → " : "") + tag.name.replaceAll("_", " ");
       count.className = "n";
       count.textContent = tag.count;
       li.append(name, count);
