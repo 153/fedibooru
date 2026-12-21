@@ -150,6 +150,25 @@ def test_private_details_are_removed(kind):
     assert files.read(clean.data).sha256 == clean.sha256          # doing it again changes nothing
 
 
+def test_several_at_once(ann):
+    b, same = ann.booru(), picture()
+    three = [("picture", (f"{n}.png", data, "image/png")) for n, data in (("a", picture()), ("b", same), ("c", same))]
+    r = ann.post(f"/b/{b}/upload", tags="cat", rating="safe", each=["one", "", "three"], files=three)
+    assert r.status_code == 200 and "a.png</a> is added" in r.text and "c.png: This picture is already here" in r.text
+    assert load(f"/b/{b}/1")[1] == ["cat", "one"] and load(f"/b/{b}/2")[1] == ["cat"] and found(b, "three") == []
+    json = {"Accept": "application/json"}
+    ok = ann.c.post(f"/b/{b}/upload", data={"csrf": csrf_of(ann.get(f"/b/{b}/upload")), "tags": "dog", "rating": "safe", "each": "x"},
+                    files={"picture": ("d.png", picture(), "image/png")}, headers=json)
+    assert ok.status_code == 200 and ok.json() == {"go": f"/b/{b}/3", "number": 3, "note": ""}
+    assert load(f"/b/{b}/3")[1] == ["dog", "x"]
+    bad = ann.c.post(f"/b/{b}/upload", data={"csrf": csrf_of(ann.get(f"/b/{b}/upload")), "rating": "safe"},
+                     files={"picture": ("e.png", same, "image/png")}, headers=json)
+    assert bad.status_code == 409 and "already here" in bad.json()["problem"]
+    alone = ann.c.post(f"/b/{b}/upload", data={"csrf": csrf_of(ann.get(f"/b/{b}/upload")), "rating": "safe", "alone": "1"},
+                       files={"picture": ("f.png", picture(), "image/png")}, headers=json)
+    assert alone.json() == {"go": f"/b/{b}/4"}
+
+
 def test_mpo_keeps_the_first_picture():
     buf = io.BytesIO()
     Image.new("RGB", (40, 30), "red").save(buf, "MPO", save_all=True, append_images=[Image.new("RGB", (40, 30), "blue")])

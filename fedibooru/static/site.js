@@ -1,4 +1,4 @@
-// Everything works without this. It suggests tags, previews an upload, and lets the arrow keys turn pages.
+// Everything works without this. It suggests tags, shows pictures before they're uploaded and sends several, and lets the arrow keys turn pages.
 "use strict";
 
 function suggestTags(field) {
@@ -90,12 +90,146 @@ function suggestTags(field) {
 }
 document.querySelectorAll("[data-tags]").forEach(suggestTags);
 
-const file = document.querySelector("[data-preview]"), preview = document.getElementById("preview");
-file?.addEventListener("change", () => {
-  if (preview.src) URL.revokeObjectURL(preview.src);
-  preview.hidden = !file.files.length;
-  if (file.files.length) preview.src = URL.createObjectURL(file.files[0]);
-});
+// Uploads: pictures chosen, dropped anywhere on the page or pasted are shown first, then sent one at a time, so that
+// each can be as big as the server takes and says for itself how it went.
+function uploader(form) {
+  const input = form.querySelector("input[type=file]"), list = form.querySelector(".chosen"), drop = form.querySelector(".drop");
+  const button = form.querySelector("button:not([type])"), progress = form.querySelector("[data-progress]");
+  const most = Number(form.dataset.most), kinds = input.accept.split(",");
+  let chosen = [], finished = [], busy = false;
+  input.required = false;
+
+  const size = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.ceil(n / 1e3) + " kB");
+  function say(entry, text, bad) {
+    entry.status.textContent = text;
+    entry.item.classList.toggle("bad", !!bad);
+  }
+  function show() {
+    const ready = chosen.filter((c) => !c.bad).length;
+    list.hidden = !chosen.length && !finished.length;
+    button.textContent = ready > 1 ? `Upload ${ready} pictures` : "Upload";
+  }
+  function forget(entry) {
+    if (entry.img.src) URL.revokeObjectURL(entry.img.src);
+    entry.item.remove();
+    chosen = chosen.filter((c) => c !== entry);
+    finished = finished.filter((c) => c !== entry);
+  }
+  function add(files) {
+    if (busy) return;
+    finished.forEach(forget);
+    for (const file of files) {
+      if (chosen.some((c) => c.file.name === file.name && c.file.size === file.size && c.file.lastModified === file.lastModified)) continue;
+      const item = document.createElement("li"), img = document.createElement("img"), about = document.createElement("div");
+      const name = document.createElement("span"), status = document.createElement("span"), more = document.createElement("input");
+      const remove = document.createElement("button");
+      const entry = { file, item, img, more, status, remove, bad: false };
+      img.alt = "";
+      if (kinds.includes(file.type)) img.src = URL.createObjectURL(file);
+      name.className = "name";
+      name.textContent = `${file.name} · ${size(file.size)}`;
+      status.className = "state";
+      Object.assign(more, { type: "text", placeholder: "More tags for this one", autocapitalize: "off", spellcheck: false });
+      more.setAttribute("aria-label", `More tags for ${file.name}`);
+      Object.assign(more.dataset, { tags: "list", booru: form.dataset.booru });
+      Object.assign(remove, { type: "button", className: "plain small", textContent: "Remove" });
+      remove.setAttribute("aria-label", `Remove ${file.name}`);
+      remove.addEventListener("click", () => { forget(entry); show(); });
+      about.append(name, more, status);
+      item.append(img, about, remove);
+      list.append(item);
+      suggestTags(more);
+      chosen.push(entry);
+      entry.bad = !kinds.includes(file.type) || file.size > most;
+      if (!kinds.includes(file.type)) say(entry, "This isn't a JPEG, PNG, GIF or WebP picture.", true);
+      else if (file.size > most) say(entry, `This is bigger than ${size(most)}.`, true);
+    }
+    show();
+  }
+
+  input.addEventListener("change", () => { add(input.files); input.value = ""; });
+  let depth = 0;
+  const carriesFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  document.addEventListener("dragenter", (e) => { if (carriesFiles(e)) { depth++; drop.classList.add("over"); } });
+  document.addEventListener("dragleave", (e) => { if (carriesFiles(e) && --depth <= 0) { depth = 0; drop.classList.remove("over"); } });
+  document.addEventListener("dragover", (e) => { if (carriesFiles(e)) e.preventDefault(); });
+  document.addEventListener("drop", (e) => {
+    if (!carriesFiles(e)) return;
+    e.preventDefault();
+    depth = 0;
+    drop.classList.remove("over");
+    add(e.dataTransfer.files);
+  });
+  document.addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData?.files || [])];
+    if (files.length) { e.preventDefault(); add(files); }
+  });
+
+  async function send(entry, shared, alone) {
+    const body = new FormData();
+    for (const [key, value] of shared) body.append(key, value);
+    body.append("picture", entry.file, entry.file.name);
+    body.append("each", entry.more.value);
+    if (alone) body.append("alone", "1");
+    try {
+      const answer = await fetch(location.href, { method: "POST", body, headers: { Accept: "application/json" } });
+      const text = await answer.text();
+      let got = {};
+      try { got = JSON.parse(text); } catch { got = { problem: text.trim().slice(0, 300) }; }
+      if (answer.ok && got.go) return got;
+      return { problem: got.problem || got.detail || `The server answered ${answer.status}.`, stop: answer.status === 429 || answer.status === 403 };
+    } catch {
+      return { problem: "The connection broke. Try again.", stop: true };
+    }
+  }
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (busy || !form.reportValidity()) return;
+    const ready = chosen.filter((c) => !c.bad);
+    if (!ready.length) {
+      input.setCustomValidity(chosen.length ? "None of these can be sent." : "Choose a picture first.");
+      input.reportValidity();
+      input.setCustomValidity("");
+      return;
+    }
+    busy = true;
+    button.disabled = true;
+    const shared = new FormData(form);
+    shared.delete("picture");
+    const alone = ready.length === 1 && chosen.length === 1 && !finished.length;
+    let added = 0, failed = 0;
+    for (const [i, entry] of ready.entries()) {
+      progress.textContent = `Sending ${i + 1} of ${ready.length}…`;
+      say(entry, "Sending…");
+      const got = await send(entry, shared, alone);
+      if (got.go && alone) { location.href = got.go; return; }
+      if (got.go) {
+        added++;
+        const link = document.createElement("a");
+        link.href = got.go;
+        link.textContent = got.number ? `Added as post ${got.number}` : "Sent";
+        entry.status.replaceChildren(link, got.note ? ". " + got.note : "");
+        entry.item.classList.add("done");
+        entry.more.disabled = true;
+        entry.remove.hidden = true;
+        chosen = chosen.filter((c) => c !== entry);
+        finished.push(entry);
+      } else {
+        failed++;
+        say(entry, got.problem, true);
+        if (got.stop) break;
+      }
+    }
+    const left = ready.length - added - failed;
+    progress.textContent = [added && `${added} added.`, failed && `${failed} couldn't be.`, left && `${left} still to send.`]
+      .filter(Boolean).join(" ");
+    busy = false;
+    button.disabled = false;
+    show();
+  });
+}
+document.querySelectorAll("form[data-upload]").forEach(uploader);
 
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.target.closest("input, textarea, select, summary")) return;
@@ -108,7 +242,7 @@ document.addEventListener("click", (e) => {
 });
 
 // A picture that's on its way twice would be refused the second time.
-document.querySelectorAll("form[enctype]").forEach((form) => form.addEventListener("submit", () => {
+document.querySelectorAll("form[enctype]:not([data-upload])").forEach((form) => form.addEventListener("submit", () => {
   const button = form.querySelector("button:not([type])");
   setTimeout(() => { button.disabled = true; });
 }));

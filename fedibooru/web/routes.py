@@ -262,22 +262,51 @@ def upload_page(request: Request, handle: str, user: User = Depends(require_user
     return render(request, "upload.html", user, booru=booru, newcomer=booru.local and not boorus.known(db, user, booru))
 
 
+MOST_AT_ONCE = 50      # without the page's script; with it, each picture comes on its own
+
+
 @router.post("/b/{handle}/upload", dependencies=FORM)
-def upload(request: Request, handle: str, picture: UploadFile = File(...), tag_text: str = Form("", alias="tags"), rating: str = Form(""),
-           source: str = Form(""), description: str = Form(""), user: User = Depends(require_user), db: Session = Depends(get_db)):
+def upload(request: Request, handle: str, picture: list[UploadFile] = File(...), tag_text: str = Form("", alias="tags"),
+           rating: str = Form(""), source: str = Form(""), description: str = Form(""), each: list[str] = Form([]),
+           alone: str = Form(""), user: User = Depends(require_user), db: Session = Depends(get_db)):
+    """One picture or several. `each`: more tags for each picture, in order. The page's script asks for JSON, one at a time."""
     booru = booru_at(request, db, user, handle)
-    try:
-        made = posts.upload(db, user, booru, picture.file.read(settings.upload_max_bytes + 1), tag_text, rating, source, description)
-    except ServiceError as e:
-        db.rollback()
-        return render(request, "upload.html", user, status=e.status, booru=booru, problem=e.message,
-                      form=dict(tags=tag_text, rating=rating, source=source, description=description))
-    if isinstance(made, Proposal):
-        flash(request, f"Your picture is on its way to {booru.domain}.")
-        return go("/sent")
-    if made.status == "held":
-        flash(request, "Thank you! A moderator looks at newcomers' posts before they're shown.")
-    return go(made.path)
+    script = "application/json" in request.headers.get("accept", "")
+    form = dict(tags=tag_text, rating=rating, source=source, description=description)
+    if len(picture) > MOST_AT_ONCE:
+        return render(request, "upload.html", user, status=400, booru=booru, form=form,
+                      problem=f"That's more than {MOST_AT_ONCE} pictures. Send them in smaller groups.")
+    results, status = [], 200
+    for i, one in enumerate(picture):
+        more = each[i] if i < len(each) else ""
+        try:
+            made = posts.upload(db, user, booru, one.file.read(settings.upload_max_bytes + 1), f"{tag_text} {more}", rating,
+                                source, description)
+        except ServiceError as e:
+            db.rollback()
+            if script:
+                return JSONResponse({"problem": e.message}, status_code=e.status)
+            if len(picture) == 1:
+                return render(request, "upload.html", user, status=e.status, booru=booru, problem=e.message, form=form)
+            results.append((one.filename or f"Picture {i + 1}", None, e.message))
+            status = e.status
+            continue
+        if isinstance(made, Proposal):
+            go_to, note = "/sent", f"On its way to {booru.domain}."
+        else:
+            go_to, note = made.path, ("A moderator looks at it before it's shown." if made.status == "held" else "")
+        if script and not alone:
+            return JSONResponse({"go": go_to, "number": None if isinstance(made, Proposal) else made.number, "note": note})
+        if len(picture) == 1:
+            if isinstance(made, Proposal):
+                flash(request, f"Your picture is on its way to {booru.domain}.")
+            elif made.status == "held":
+                flash(request, "Thank you! A moderator looks at newcomers' posts before they're shown.")
+            return JSONResponse({"go": go_to}) if script else go(go_to)
+        results.append((one.filename or f"Picture {i + 1}", go_to, note))
+        status = 200
+    return render(request, "upload.html", user, status=200 if any(r[1] for r in results) else status, booru=booru,
+                  results=results, form=form if not all(r[1] for r in results) else None)
 
 
 # ---- running a booru -----------------------------------------------------------------------------------------
