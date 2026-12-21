@@ -10,7 +10,8 @@
     <dt>Post</dt><dd>{{ post.number }}</dd>
     <dt>By</dt><dd>{{ person(post.uploader) }}, {{ when(post.published_at) }}</dd>
     <dt>Rating</dt><dd>{{ post.rating|capitalize }}</dd>
-    <dt>Favourites</dt><dd>{{ post.score }}</dd>
+    <dt>Score</dt><dd>{{ post.score }}{% if booru.local and (post.up_votes or post.down_votes) %} <span class="meta">(+{{ post.up_votes }} / −{{ post.down_votes }})</span>{% endif %}</dd>
+    <dt>Favourites</dt><dd>{{ post.fav_count }}</dd>
     <dt>Size</dt><dd>{% if post.width %}{{ post.width }} × {{ post.height }}, {% endif %}{{ post.size|size }} {{ post.ext|upper }}</dd>
     <dt>Source</dt><dd>{% if post.source %}<a href="{{ post.source }}" rel="nofollow ugc noopener">{{ post.source|replace('https://', '')|replace('http://', '')|truncate(40) }}</a>{% else %}Not given{% endif %}</dd>
     {% if not booru.local %}<dt>From</dt><dd><a href="{{ post.ap_id }}">{{ booru.domain }}</a></dd>{% endif %}
@@ -20,6 +21,11 @@
   {% if post.status == 'held' %}<div class="flash">This post waits for a moderator. Nobody else can see it yet.
     {% if moderates %}<form class="inline" method="post" action="{{ post.path }}/approve">{{ token(csrf) }}<button>Approve</button></form>{% endif %}</div>{% endif %}
   {% for w in waiting %}<p class="flash">Your changes are on their way to {{ booru.domain }}.</p>{% endfor %}
+  {% if flags %}<div class="flagged" role="note"><strong>Flagged for removal.</strong>
+    <ul>{% for f in flags %}<li>{{ f.reason }} <span class="meta">({{ person(f.user) }}, {{ when(f.created_at) }})</span></li>{% endfor %}</ul>
+    {% if moderates %}<form method="post" action="{{ post.path }}/flags" class="inline-form">{{ token(csrf) }}
+      <input name="note" maxlength="500" placeholder="Why (optional)" aria-label="Why">
+      <button name="action" value="keep">Keep it</button> <button class="danger" name="action" value="remove">Remove it</button></form>{% endif %}</div>{% endif %}
   {% if q or newer or older %}<nav class="beside" aria-label="Other posts">
     {% if newer %}<a rel="prev" href="{{ link_to(newer.path, q=q) }}">Newer</a>{% else %}<span>Newer</span>{% endif %}
     <a href="{{ link_to(booru.catalog, q=q) }}">{{ 'Back to “' ~ q ~ '”' if q else 'All posts' }}</a>
@@ -36,7 +42,12 @@
   <div class="actions">
     <form method="post" action="{{ post.path }}/favourite">{{ token(csrf) }}<input type="hidden" name="q" value="{{ q }}">
       {% if favourite %}<button name="action" value="remove" aria-pressed="true">In your favourites</button>{% else %}<button name="action" value="add">Add to favourites</button>{% endif %}</form>
+    {% if booru.local and post.status == 'live' %}<form method="post" action="{{ post.path }}/vote" class="votes">{{ token(csrf) }}<input type="hidden" name="q" value="{{ q }}">
+      <button class="plain" name="value" value="{{ 0 if my_vote == 1 else 1 }}" aria-pressed="{{ 'true' if my_vote == 1 else 'false' }}" title="Vote up">▲</button>
+      <span class="score" title="Score">{{ post.score }}</span>
+      <button class="plain" name="value" value="{{ 0 if my_vote == -1 else -1 }}" aria-pressed="{{ 'true' if my_vote == -1 else 'false' }}" title="Vote down">▼</button></form>{% endif %}
     <a href="{{ post.path }}/history">Tag history</a>
+    {% if booru.local and post.status == 'live' %}<a href="{{ post.path }}/flag">Flag</a>{% endif %}
     <a href="{{ post.path }}/report">Report</a>
   </div>
   {% if post.description %}<div class="text">{{ post.description|text(booru.path) }}</div>{% endif %}

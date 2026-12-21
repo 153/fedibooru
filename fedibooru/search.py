@@ -12,14 +12,15 @@ from sqlalchemy.orm import Session, aliased
 
 from .config import RATINGS, settings
 from .files import MEDIA_TYPES
-from .models import Booru, Favourite, PoolPost, Post, PostTag, Tag, TagAlias, User
+from .models import Booru, Favourite, Flag, PoolPost, Post, PostTag, Tag, TagAlias, User
 from .tags import PREFIXES, clean_name
 
 PAGE = 42
 MOST_COUNTED = 10_000             # beyond this many results, we only say "more than"
 _COMPARE = {">=": operator.ge, "<=": operator.le, ">": operator.gt, "<": operator.lt, "": operator.eq}
-_NUMBERS = {"score": Post.score, "width": Post.width, "height": Post.height, "id": Post.number}
-ORDERS = {"new": Post.sort.desc(), "old": Post.sort.asc(), "score": Post.score.desc(), "size": (Post.width * Post.height).desc(),
+_NUMBERS = {"score": Post.score, "favcount": Post.fav_count, "upvotes": Post.up_votes, "downvotes": Post.down_votes,
+            "width": Post.width, "height": Post.height, "id": Post.number}
+ORDERS = {"new": Post.sort.desc(), "old": Post.sort.asc(), "score": Post.score.desc(), "favcount": Post.fav_count.desc(), "size": (Post.width * Post.height).desc(),
           "random": func.random()}
 
 
@@ -96,6 +97,8 @@ def _detail(word: str, value: str):
         child = aliased(Post)
         has = exists().where(child.parent_id == Post.id, child.status == "live")
         return has if value == "any" else ~has
+    if word == "status" and value == "flagged":
+        return Post.id.in_(select(Flag.post_id).where(Flag.open))
     if word in ("md5", "sha256") and re.fullmatch(r"[0-9a-f]{32}|[0-9a-f]{64}", value):
         return (Post.md5 if word == "md5" else Post.sha256) == value
     if word == "source" and value:

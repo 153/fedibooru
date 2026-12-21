@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import aliases, boorus, comments, feeds, files, pools, posts, stats, tagwiki, ratelimit, reports, search, tags, urls
+from .. import aliases, boorus, comments, feeds, files, flags, pools, posts, stats, tagwiki, ratelimit, reports, search, tags, urls
 from ..accounts import find_handle
 from ..ap import remote, serialize, wants_activitypub
 from ..ap.remote import FetchError
@@ -654,7 +654,7 @@ def review_page(request: Request, handle: str, user: User = Depends(require_user
     booru = moderated(request, db, user, handle)
     held = posts.waiting(db, booru)
     return render(request, "review.html", user, booru=booru, posts=held, tags_of={p.id: tags.of(db, p) for p in held},
-                  comments=comments.waiting(db, booru))
+                  comments=comments.waiting(db, booru), flagged=len(flags.waiting(db, [booru.id])))
 
 
 # ---- a post ----------------------------------------------------------------------------------------------------
@@ -685,6 +685,7 @@ def post_page(request: Request, handle: str, number: int, q: str = "", user: Use
                   children=pools.children(db, post, highest), in_pools=in_pools,
                   pool_choices=[p for p, _ in pools.listed(db, booru)[:100]] if user and booru.local else [],
                   older=older, comments=comments.on(db, post, user), favourite=posts.is_favourite(db, user, post),
+                  my_vote=posts.vote_of(db, user, post), flags=flags.open_on(db, post) if booru.local else [],
                   moderates=boorus.moderates(db, user, booru), can_remove=posts.can_remove(db, user, post), waiting=waiting,
                   describes=bool(user) and (not booru.local or posts.may_describe(db, user, post)),
                   alt=f"Post {post.number}: " + ", ".join(t.name.replace("_", " ") for t in found[:30]))
@@ -707,6 +708,50 @@ def favourite(request: Request, handle: str, number: int, action: str = Form("ad
     post = post_at(request, db, user, handle, number)
     posts.favourite(db, user, post) if action == "add" else posts.unfavourite(db, user, post)
     return go(link_to(post.path, q=q))
+
+
+@router.post("/b/{handle}/{number:int}/vote", dependencies=FORM)
+def vote(request: Request, handle: str, number: int, value: int = Form(0), q: str = Form(""), user: User = Depends(require_user),
+         db: Session = Depends(get_db)):
+    post = post_at(request, db, user, handle, number)
+    posts.vote(db, user, post, value)
+    return go(link_to(post.path, q=q))
+
+
+@router.get("/b/{handle}/{number:int}/flag")
+def flag_page(request: Request, handle: str, number: int, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    post = post_at(request, db, user, handle, number)
+    if not post.booru.local:
+        return go(f"{post.path}/report")
+    return render(request, "flag.html", user, booru=post.booru, post=post, flags=flags.open_on(db, post),
+                  kept=flags.last_kept(db, post))
+
+
+@router.post("/b/{handle}/{number:int}/flag", dependencies=FORM)
+def flag(request: Request, handle: str, number: int, reason: str = Form(""), user: User = Depends(require_user),
+         db: Session = Depends(get_db)):
+    post = post_at(request, db, user, handle, number)
+    flags.add(db, user, post, reason)
+    flash(request, "Flagged. A moderator will remove the post or keep it.")
+    return go(post.path)
+
+
+@router.post("/b/{handle}/{number:int}/flags", dependencies=FORM)
+def resolve_flags(request: Request, handle: str, number: int, action: str = Form(""), note: str = Form(""), back: str = Form(""),
+                  user: User = Depends(require_user), db: Session = Depends(get_db)):
+    post = post_at(request, db, user, handle, number)
+    flags.resolve(db, user, post, keep=action != "remove", note=note)
+    flash(request, "The post is removed." if action == "remove" else "Kept. The flags are closed.")
+    return go(safe_path(back) if back else (post.booru.path if action == "remove" else post.path))
+
+
+@router.get("/b/{handle}/flags")
+def flag_list(request: Request, handle: str, closed: bool = False, user: User | None = Depends(current_user),
+              db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    rows = flags.of_booru(db, booru, shown_open=not closed)
+    seen = search.seen_by(user)
+    return render(request, "flags.html", user, booru=booru, rows=rows, closed=closed, seen=seen)
 
 
 @router.post("/b/{handle}/{number:int}/comment", dependencies=FORM)

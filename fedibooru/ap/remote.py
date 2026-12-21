@@ -384,7 +384,8 @@ def store_post(db: Session, booru: Booru, data: dict) -> Post | None:
     post.size, post.width, post.height = (_number(data.get("fileSize")), _number(attachment.get("width"), 10**6),
                                           _number(attachment.get("height"), 10**6))
     post.source, post.description = clean_url(text_of(data.get("sourceUrl"))), clean_text(text_of(data.get("description")), 5000)
-    post.tags_locked, post.score = data.get("tagsLocked") is True, _number(data.get("favourites"))
+    post.tags_locked, post.fav_count = data.get("tagsLocked") is True, _number(data.get("favourites"))
+    post.score = _number(data["score"]) if "score" in data else post.fav_count       # older servers counted favourites
     uploader = id_of(data.get("uploader"))
     known = uploader and uploader.startswith(("https://", "http://")) and len(uploader) < 1000
     post.uploader_id = user_or_stub(db, uploader).id if known and (not urls.is_local(uploader) or find_actor(db, uploader)) else None

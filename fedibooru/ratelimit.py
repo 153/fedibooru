@@ -58,6 +58,8 @@ comments = Limiter(20, 10 * 60)                   # (person,)
 tag_changes = Limiter(200, 10 * 60)               # (person,)
 wiki_edits = Limiter(30, 3600)                    # (person,)
 reports = Limiter(10, 3600)                       # (address,)
+votes = Limiter(300, 3600)                        # (person,)
+flags = Limiter(10, 3600)                         # (person,)
 
 
 def minutes(seconds: int) -> str:

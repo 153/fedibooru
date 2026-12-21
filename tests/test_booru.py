@@ -198,6 +198,7 @@ def test_search(ann, bob):
         ann.upload(b, text, rating, source="https://example.com/1" if text == "dog" else "")
     ann.wants("explicit")
     bob.post(f"/b/{b}/1/favourite", action="add")
+    bob.post(f"/b/{b}/1/vote", value="1")
     me = ann.name
     assert found(b, "", me) == [4, 3, 2, 1] and found(b, "") == [2, 1]
     for text, numbers in {
@@ -839,3 +840,79 @@ def test_danbooru_api(ann, guest):
     ann.post("/settings/api-key", page="/settings", action="remove")
     assert guest.c.get(f"/b/{b}/posts.json?login={ann.name}&api_key={key}").status_code == 401
     assert guest.c.get("/posts.json").status_code == 200 and guest.c.get("/tags.json").status_code == 200
+
+
+def test_votes(ann, bob, guest):
+    b = ann.booru()
+    ann.upload(b, "cat")
+    ann.upload(b, "dog")
+    bob.post(f"/b/{b}/1/vote", page=f"/b/{b}/1", value="1")
+    ann.post(f"/b/{b}/2/vote", page=f"/b/{b}/2", value="1")
+    bob.post(f"/b/{b}/2/vote", page=f"/b/{b}/2", value="1")
+    ann.post(f"/b/{b}/1/vote", page=f"/b/{b}/1", value="-1")
+    assert found(b, "order:score") == [2, 1] and found(b, "score:2") == [2] and found(b, "downvotes:1") == [1]
+    page = bob.get(f"/b/{b}/1")
+    assert 'aria-pressed="true" title="Vote up"' in page and "(+1 / −1)" in page
+    bob.post(f"/b/{b}/1/vote", page=f"/b/{b}/1", value="0")              # taking a vote back
+    assert found(b, "score:-1") == [1]
+    bob.post(f"/b/{b}/1/favourite", page=f"/b/{b}/1")                      # a favourite isn't a vote
+    assert found(b, "score:-1") == [1] and found(b, "favcount:1") == [1] and found(b, "order:favcount")[0] == 1
+    assert guest.c.post(f"/b/{b}/1/vote", data={"value": "1"}).status_code in (303, 403)
+    assert found(b, "score:-1") == [1]
+    assert bob.post(f"/b/{b}/1/vote", page=f"/b/{b}/1", value="5").status_code == 400
+
+
+def test_flags(ann, bob, guest):
+    b = ann.booru()
+    ann.upload(b, "cat")
+    ann.upload(b, "cat copy")
+    assert bob.post(f"/b/{b}/2/flag", page=f"/b/{b}/2/flag", reason="").status_code == 400
+    bob.post(f"/b/{b}/2/flag", page=f"/b/{b}/2/flag", reason="A worse copy of post 1")
+    assert bob.post(f"/b/{b}/2/flag", page=f"/b/{b}/2/flag", reason="Again, again").status_code == 400
+    page = guest.get(f"/b/{b}/2")
+    assert "Flagged for removal" in page and "A worse copy of post 1" in page and "Keep it" not in page
+    assert "Keep it" in ann.get(f"/b/{b}/2") and "1 flagged post" in ann.get(f"/b/{b}/review")
+    assert found(b, "status:flagged") == [2] and "A worse copy" in guest.get(f"/b/{b}/flags")
+    assert bob.post(f"/b/{b}/2/flags", page=f"/b/{b}/2", action="keep").status_code == 403
+    ann.post(f"/b/{b}/2/flags", page=f"/b/{b}/2", action="keep")
+    assert found(b, "status:flagged") == [] and "A moderator kept this post" in bob.get(f"/b/{b}/2/flag")
+    bob.post(f"/b/{b}/2/flag", page=f"/b/{b}/2/flag", reason="Still a worse copy")
+    ann.post(f"/b/{b}/2/flags", page=f"/b/{b}/2", action="remove", note="Duplicate")
+    assert found(b, "cat") == [1] and found(b, "status:flagged") == []
+    closed = guest.get(f"/b/{b}/flags?closed=true")
+    assert closed.count("Removed") == 1 and closed.count("Kept") == 1
+
+
+def test_api_writing(ann, bob, guest):
+    import base64
+    b = ann.booru()
+    ann.upload(b, "cat")
+    bob.post("/settings/api-key", page="/settings")
+    key = re.search(r"Your new API key is (\S+) ", bob.get("/settings")).group(1)
+    c, auth = guest.c, {"login": bob.name, "api_key": key}
+    r = c.post(f"/b/{b}/posts.json", data={"post[tag_string]": "x"})
+    assert r.status_code == 401 and r.json()["success"] is False
+    r = c.post(f"/b/{b}/posts.json", params=auth, data={"post[tag_string]": "bird artist:mei", "post[rating]": "g"},
+               files={"post[file]": ("x.png", picture(), "image/png")})
+    assert r.status_code == 201 and r.json()["tag_string"] == "bird mei" and r.json()["tag_string_artist"] == "mei"
+    n = r.json()["id"]
+    r = c.put(f"/b/{b}/posts/{n}.json", params=auth, json={"post": {"tag_string": "bird mei flying", "source": "https://example.com/a"}})
+    assert (r.json()["tag_string_artist"], r.json()["tag_string_general"], r.json()["source"]) == ("mei", "bird flying", "https://example.com/a")
+    r = c.patch(f"/b/{b}/posts/{n}.json", params=auth, data={"post[tag_string]": "bird", "post[old_tag_string]": "bird flying"})
+    assert r.json()["tag_string"] == "bird mei"                              # only what they took out goes
+    basic = {"Authorization": "Basic " + base64.b64encode(f"{bob.name}:{key}".encode()).decode()}
+    assert c.post(f"/b/{b}/posts/1/votes.json?score=1", headers=basic).json()["post_score"] == 1
+    assert c.delete(f"/b/{b}/posts/1/votes.json", headers=basic).json()["post_score"] == 0
+    assert c.post(f"/b/{b}/favorites.json", params=auth, data={"post_id": "1"}).json()["fav_count"] == 1
+    assert c.delete(f"/b/{b}/favorites/1.json", params=auth).json() == {"success": True} and found(b, "favcount:0") == [2, 1]
+    assert c.post(f"/b/{b}/comments.json", params=auth, json={"comment": {"post_id": 1, "body": "Nice cat"}}).status_code == 201
+    assert "Nice cat" in guest.get(f"/b/{b}/1")
+    flag = c.post(f"/b/{b}/post_flags.json", params=auth, data={"post_flag[post_id]": "1", "post_flag[reason]": "Blurry"}).json()
+    assert flag["status"] == "pending" and c.get(f"/b/{b}/post_flags.json").json()[0]["reason"] == "Blurry"
+    assert c.get(f"/b/{b}/posts/1.json").json()["is_flagged"] is True
+    pool = c.post(f"/b/{b}/pools.json", params=auth, json={"pool": {"name": "Birds", "post_ids": [n, 1]}}).json()
+    assert pool["post_ids"] == [n, 1]
+    assert c.put(f"/b/{b}/pools/{pool['id']}.json", params=auth, data={"pool[post_ids_string]": "1"}).json()["post_ids"] == [1]
+    r = c.delete(f"/b/{b}/posts/1.json", params=auth)                     # not theirs
+    assert r.status_code == 403 and "Only the uploader" in r.json()["message"]
+    assert c.delete(f"/b/{b}/posts/{n}.json", params=auth).json() == {"success": True} and found(b, "bird") == []

@@ -19,7 +19,7 @@ from .config import settings
 
 log = logging.getLogger("fedibooru")
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 def _aliases_and_implications(conn) -> None:
@@ -52,8 +52,24 @@ def _pools_parents_and_api(conn) -> None:
     conn.exec_driver_sql("ALTER TABLE users ADD COLUMN api_key_hash VARCHAR")
 
 
+def _votes_and_flags(conn) -> None:
+    """Until now a post's score was its favourites. Each favourite by someone here, on a booru here, becomes an up vote,
+    so scores stay as they were."""
+    from .models import Flag, Vote
+    Base.metadata.create_all(conn, tables=[Vote.__table__, Flag.__table__])
+    for column in ("up_votes", "down_votes", "fav_count"):
+        conn.exec_driver_sql(f"ALTER TABLE posts ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0")
+    conn.exec_driver_sql("UPDATE posts SET fav_count = score")
+    conn.exec_driver_sql("""INSERT INTO votes (user_id, post_id, value, created_at)
+        SELECT f.user_id, f.post_id, 1, f.created_at FROM favourites f JOIN posts p ON p.id = f.post_id
+        JOIN boorus b ON b.id = p.booru_id JOIN users u ON u.id = f.user_id WHERE b.local AND u.local""")
+    conn.exec_driver_sql("""UPDATE posts SET up_votes = (SELECT count(*) FROM votes v WHERE v.post_id = posts.id)
+        WHERE booru_id IN (SELECT id FROM boorus WHERE local)""")
+    conn.exec_driver_sql("UPDATE posts SET score = up_votes WHERE booru_id IN (SELECT id FROM boorus WHERE local)")
+
+
 MIGRATIONS: dict[int, Callable] = {2: _aliases_and_implications, 3: _booru_css, 4: _people_s_looks, 5: _tag_wiki,
-                                   6: _pools_parents_and_api}
+                                   6: _pools_parents_and_api, 7: _votes_and_flags}
 
 
 class Base(DeclarativeBase):

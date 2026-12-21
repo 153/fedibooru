@@ -64,7 +64,7 @@ def _user(request: Request):
 def _for_software(request: Request) -> bool:
     """Whether to answer with JSON rather than a page."""
     return (wants_activitypub(request.headers.get("accept")) or request.url.path.endswith("/inbox")
-            or request.url.path.startswith(("/.well-known", "/nodeinfo", "/ap/", "/api/", "/file/", "/thumb/", "/logo/", "/proposal/")))
+            or request.url.path.endswith(".json") or request.url.path.startswith(("/.well-known", "/nodeinfo", "/ap/", "/api/", "/file/", "/thumb/", "/logo/", "/proposal/")))
 
 
 def create_app() -> FastAPI:
@@ -107,7 +107,10 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(ServiceError)
     async def service_error(request: Request, exc: ServiceError):
-        response = render(request, "error.html", _user(request), status=exc.status, message=exc.message)
+        if request.url.path.endswith(".json"):              # the Danbooru-style API: say it as Danbooru does
+            response = JSONResponse({"success": False, "message": exc.message}, status_code=exc.status)
+        else:
+            response = render(request, "error.html", _user(request), status=exc.status, message=exc.message)
         if exc.wait:
             response.headers["Retry-After"] = str(exc.wait)
         return response

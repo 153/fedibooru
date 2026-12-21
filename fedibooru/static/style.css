@@ -217,3 +217,9 @@ table.bars .n, .ranks .n { color: var(--faint); font-variant-numeric: tabular-nu
 .family { background: var(--note); padding: .4rem .7rem; border-radius: 4px; margin: 0 0 .6rem; }
 .pool-nav { margin-bottom: .6rem; } .children { margin-top: 1.2rem; } .children h2 { font-size: 1.1rem; }
 .post .inline-form { margin-top: .9rem; }
+.flagged { border: 1px solid var(--danger); border-radius: 4px; padding: .5rem .8rem; margin: 0 0 .8rem; }
+.flagged ul { margin: .3rem 0; padding-left: 1.2rem; } .flagged .inline-form { margin: .4rem 0 0; }
+.votes { display: inline-flex; align-items: center; gap: .3rem; } .votes .score { min-width: 1.5em; text-align: center; font-weight: bold; }
+.votes button.plain { color: var(--faint); } .votes button.plain[aria-pressed=true] { color: var(--accent); }
+.flag-list { list-style: none; padding: 0; } .flag-list li { display: flex; gap: .8rem; align-items: flex-start; margin-bottom: .8rem; }
+.flag-list img { max-width: 100px; max-height: 100px; }

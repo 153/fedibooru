@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from . import boorus, files, ratelimit, tags, urls
 from .config import RATINGS, settings
 from .errors import ServiceError
-from .models import BannedFile, Booru, Comment, Favourite, Post, PostTag, Proposal, Report, TagChange, User, utcnow
+from .models import BannedFile, Booru, Comment, Favourite, Flag, Post, PostTag, Proposal, Report, TagChange, User, Vote, utcnow
 from .text import clean_text, clean_url
 
 MAX_DESCRIPTION = 5000
@@ -362,9 +362,11 @@ def drop(db: Session, post: Post, reason: str) -> None:
         tags.count(db, post, -1)
         post.booru.post_count = func.max(Booru.post_count - 1, 0)
     post.status, post.reason, post.description, post.source, post.updated_at = "removed", reason[:500], "", "", utcnow()
-    post.score = 0
+    post.score = post.up_votes = post.down_votes = post.fav_count = 0
     db.flush()
     for statement in (delete(PostTag).where(PostTag.post_id == post.id), delete(Favourite).where(Favourite.post_id == post.id),
+                      delete(Vote).where(Vote.post_id == post.id),
+                      update(Flag).where(Flag.post_id == post.id, Flag.open).values(open=False, outcome="removed", resolved_at=utcnow()),
                       update(Comment).where(Comment.post_id == post.id).values(status="removed", text=""),
                       update(Report).where(Report.post_id == post.id).values(open=False)):
         db.execute(statement)
@@ -464,7 +466,7 @@ def favourite(db: Session, user: User, post: Post, activity_id: str | None = Non
         activity_id = urls.new_activity("like")
         outbound.send_like(db, user, post, activity_id)
     db.add(Favourite(user_id=user.id, post_id=post.id, activity_id=activity_id))
-    post.score = Post.score + 1
+    post.fav_count = Post.fav_count + 1
     db.commit()
     outbound.wake()
 
@@ -477,16 +479,58 @@ def unfavourite(db: Session, user: User, post: Post) -> None:
     if user.local and not post.booru.local:
         outbound.send_like(db, user, post, row.activity_id, undo=True)
     db.delete(row)
-    post.score = func.max(Post.score - 1, 0)
+    post.fav_count = func.max(Post.fav_count - 1, 0)
     db.commit()
     outbound.wake()
 
 
 def drop_favourites(db: Session, user: User) -> None:
     mine = select(Favourite.post_id).where(Favourite.user_id == user.id)
-    db.execute(update(Post).where(Post.id.in_(mine)).values(score=func.max(Post.score - 1, 0))
+    db.execute(update(Post).where(Post.id.in_(mine)).values(fav_count=func.max(Post.fav_count - 1, 0))
                .execution_options(synchronize_session=False))
     db.execute(delete(Favourite).where(Favourite.user_id == user.id))
+    for value, column in ((1, "up_votes"), (-1, "down_votes")):
+        theirs = select(Vote.post_id).where(Vote.user_id == user.id, Vote.value == value)
+        db.execute(update(Post).where(Post.id.in_(theirs)).values({column: func.max(getattr(Post, column) - 1, 0),
+                                                                    "score": Post.score - value})
+                   .execution_options(synchronize_session=False))
+    db.execute(delete(Vote).where(Vote.user_id == user.id))
+
+
+# ---- votes ----------------------------------------------------------------------------------------------------
+
+
+def vote_of(db: Session, user: User | None, post: Post) -> int:
+    row = db.get(Vote, (user.id, post.id)) if user is not None else None
+    return row.value if row else 0
+
+
+def vote(db: Session, user: User, post: Post, value: int) -> None:
+    """1 for up, -1 for down, 0 to take a vote back. Only on posts in boorus here, for now."""
+    if value not in (-1, 0, 1):
+        raise ServiceError("A vote is up (1), down (-1) or none (0).")
+    if not post.booru.local:
+        raise ServiceError("Votes are only for posts on this server, for now.")
+    if post.status != "live":
+        raise ServiceError("This post isn't shown, so it can't be voted on.")
+    boorus.may_take_part(db, user, post.booru)
+    row = db.get(Vote, (user.id, post.id))
+    old = row.value if row else 0
+    if old == value:
+        return
+    if wait := ratelimit.votes.wait((user.id,)):
+        raise ServiceError(f"That's many votes in a short time. Try again in {ratelimit.minutes(wait)}.", 429, wait)
+    ratelimit.votes.count((user.id,))
+    if row is None:
+        db.add(Vote(user_id=user.id, post_id=post.id, value=value))
+    elif value == 0:
+        db.delete(row)
+    else:
+        row.value = value
+    post.up_votes = Post.up_votes + (value == 1) - (old == 1)
+    post.down_votes = Post.down_votes + (value == -1) - (old == -1)
+    post.score = Post.score + value - old
+    db.commit()
 
 
 def history(db: Session, post: Post) -> list[TagChange]:

@@ -204,9 +204,9 @@ def test_the_whole_story(servers, ann, bob):
     wait_for(lambda: "Lovely" in bob.get(f"/b/{cats}/3"), "ann's comment on b")
 
     bob.post(f"/b/{cats}/2/favourite", action="add")               # favourites
-    wait_for(lambda: a.post("cats", 2)["score"] == 1, "the favourite")
+    wait_for(lambda: a.post("cats", 2)["fav_count"] == 1, "the favourite")
     bob.post(f"/b/{cats}/2/favourite", action="remove")
-    wait_for(lambda: a.post("cats", 2)["score"] == 0, "its end")
+    wait_for(lambda: a.post("cats", 2)["fav_count"] == 0, "its end")
 
     ann.post("/b/cats/3/remove", reason="Wrong booru")             # gone everywhere
     wait_for(lambda: b.post(cats, 3)["status"] == "removed", "the removal on b")
@@ -327,7 +327,7 @@ def test_what_mastodon_sees(servers, ann, eve):
     signed(eve.id, c, {**create, "id": f"{c.base}/activities/2", "object": private}, f"{a.base}/inbox")
     assert "psst" not in ann.get("/b/show/1")
     signed(eve.id, c, {"id": f"{c.base}/likes/1", "type": "Like", "actor": eve.id, "object": note["id"]}, f"{a.base}/inbox")
-    assert a.post("show", 1)["score"] == 1
+    assert a.post("show", 1)["fav_count"] == 1
 
 
 def test_lies_are_not_believed(servers, ann, bob, eve):
@@ -391,7 +391,7 @@ def test_blocking_a_server(servers, ann, eve):
     ann.booru("shut")
     ann.upload("shut", "x")
     signed(eve.id, c, {"id": f"{c.base}/likes/9", "type": "Like", "actor": eve.id, "object": f"{a.base}/b/shut/1"}, f"{a.base}/inbox")
-    assert a.post("shut", 1)["score"] == 1
+    assert a.post("shut", 1)["fav_count"] == 1
     # Every server here has the same host, so this blocks them all. It comes last.
     ann.post("/admin/server", domain="127.0.0.1", action="block")
     assert signed(eve.id, c, {"id": f"{c.base}/undo/9", "type": "Undo", "actor": eve.id, "object": {

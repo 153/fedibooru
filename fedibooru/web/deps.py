@@ -131,7 +131,8 @@ def duties(db: Session, user: User) -> int:
     held = db.scalar(select(func.count()).select_from(Post).where(Post.status == "held", Post.booru_id.in_(mine))) or 0
     held += db.scalar(select(func.count()).select_from(Comment).join(Post, Comment.post_id == Post.id)
                       .where(Comment.status == "held", Post.booru_id.in_(mine))) or 0
-    return held + len(reports.waiting(db, user))
+    from .. import flags
+    return held + len(reports.waiting(db, user)) + len(flags.waiting(db, mine))
 
 
 def boorus_of(user: User):

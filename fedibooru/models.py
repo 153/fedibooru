@@ -167,7 +167,10 @@ class Post(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     tags_locked: Mapped[bool] = mapped_column(default=False)
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("posts.id"), index=True)   # another post in the booru
-    score: Mapped[int] = mapped_column(default=0)                  # how many have it as a favourite
+    score: Mapped[int] = mapped_column(default=0)                  # up votes less down votes
+    up_votes: Mapped[int] = mapped_column(default=0, server_default="0")
+    down_votes: Mapped[int] = mapped_column(default=0, server_default="0")
+    fav_count: Mapped[int] = mapped_column(default=0, server_default="0")
     sort: Mapped[int]                                              # published_at in microseconds
     published_at: Mapped[datetime]
     updated_at: Mapped[datetime]
@@ -341,6 +344,32 @@ class Favourite(Base):
     post_id: Mapped[int] = mapped_column(ForeignKey("posts.id"), primary_key=True, index=True)
     activity_id: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class Vote(Base):
+    """Up (1) or down (-1), by someone here, on a post in a booru here."""
+    __tablename__ = "votes"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("posts.id"), primary_key=True, index=True)
+    value: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class Flag(Base):
+    """Someone asking, in the open and with a reason, for a post to be removed. A moderator removes it or keeps it."""
+    __tablename__ = "flags"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("posts.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    reason: Mapped[str] = mapped_column(Text)
+    open: Mapped[bool] = mapped_column(default=True, index=True)
+    outcome: Mapped[str | None]                                    # "removed" or "kept"
+    resolver_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    resolved_at: Mapped[datetime | None]
+    post: Mapped[Post] = relationship()
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
+    resolver: Mapped[User | None] = relationship(foreign_keys=[resolver_id])
 
 
 class Report(Base):

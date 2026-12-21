@@ -16,7 +16,8 @@ TYPES = ("artist", "character", "series", "general", "meta")          # in the o
 PREFIXES = {**{t: t for t in TYPES}, "copyright": "series", "species": "general"}
 # These mean something in a search, so a tag that starts like this could never be found.
 SEARCH_WORDS = ("rating", "user", "source", "score", "width", "height", "id", "order", "fav", "date", "size", "file", "pool",
-                "parent", "child", "md5", "sha256")
+                "parent", "child", "md5", "sha256", "status", "favcount",
+                "upvotes", "downvotes")
 # What these stand for is forbidden on every booru (DESIGN.md, section 6). The list is a setting, forbidden_tags; admins
 # can change it on the admin page. This is what it starts as.
 DEFAULT_FORBIDDEN = tuple(DEFAULTS["forbidden_tags"].split())

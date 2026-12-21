@@ -2,8 +2,9 @@
 
 Status: 2026-12-22. Stage 1 (section 8) is built, with the differences listed in section 10. Of stage 2, aliases and
 implications, pools, parent and child posts, video, and uploading and tagging many at once are built. Of stage 3, the
-Shimmie2 import, a Danbooru-style API (read only, under each booru's address), tag wiki pages and custom styles are built.
-Also built: related tags, random posts, Atom feeds and statistics. It hasn't run on a public
+Shimmie2 import, a Danbooru-style API (under each booru's address), tag wiki pages and custom styles are built.
+Also built: related tags, random posts, Atom feeds, statistics, up and down votes, and flags (asking in the open, with
+a reason, for a post to be removed). It hasn't run on a public
 server, and hasn't met a real Mastodon yet. The flagship server will be [fedibooru.net](https://fedibooru.net). (Decided)
 
 Fedibooru is an image board server of the "booru" kind, where pictures are found by their tags. It federates over
@@ -136,8 +137,8 @@ Hosting strangers' pictures is the riskiest part of this project, so these are i
 - There's a contact address for takedowns on every page.
 
 An admin of a public server should look up the duties in their own country, such as registering for takedown
-notices, age checks, and reporting illegal material. Matching against databases of known illegal pictures needs an
-agreement with whoever runs them, so the code will have a place to plug it in, not the matching itself.
+notices, age checks, and reporting illegal material. Matching against databases of known illegal pictures, such as
+PhotoDNA, is left out for now: it needs an agreement with whoever runs them, and can be added later.
 
 ## 7. Code
 
@@ -188,11 +189,10 @@ picture that is held and approved, changes its tags, comments, and sees it remov
 
 ## 10. What stage 1 does differently
 
-- A post's score is its number of favourites. There are no separate votes.
+- Votes are only for posts in boorus on the same server, for now: they aren't sent to other servers. Favourites are.
 - The browser loads a full picture straight from the post's home server, which therefore sees the visitor's address.
 - A post from someone on another server is credited to `@boorubot`, because Mastodon refuses it otherwise. See
   [PROTOCOL.md](PROTOCOL.md), section 4.
 - A booru can also limit comments to people on Fedibooru servers.
-- Not built yet: taking a server's posts without their thumbnails, and the place to plug in matching against databases
-  of illegal pictures. **Both belong before a public launch.**
+- Not built yet: taking a server's posts without their thumbnails. **It belongs before a public launch.**
 - How Lemmy and Fedibbs show a post hasn't been tried.

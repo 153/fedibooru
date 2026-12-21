@@ -13,6 +13,8 @@
 <tr><td><code>user:bob</code>, <code>fav:bob</code></td><td>what someone uploaded, or has as a favourite. For other servers, <code>user:bob@example.com</code></td></tr>
 <tr><td><code>score:>10</code></td><td>posts with more than 10 favourites. <code>width</code>, <code>height</code> and <code>id</code> work alike, with <code>></code>, <code>>=</code>, <code>&lt;</code> and <code>&lt;=</code></td></tr>
 <tr><td><code>date:>=2026-01-31</code></td><td>posts from that day on</td></tr>
+<tr><td><code>favcount:>5</code>, <code>upvotes:>2</code>, <code>downvotes:0</code></td><td>posts by how many have them as a favourite, or voted them up or down. <code>order:favcount</code> puts the most favourited first</td></tr>
+<tr><td><code>status:flagged</code></td><td>posts someone has asked to have removed, waiting for a moderator</td></tr>
 <tr><td><code>pool:12</code>, <code>pool:any</code>, <code>pool:none</code></td><td>posts in pool 12, in any pool, or in none</td></tr>
 <tr><td><code>parent:12</code></td><td>post 12 and its child posts. <code>parent:any</code> and <code>parent:none</code>: posts with a parent or without one</td></tr>
 <tr><td><code>child:any</code>, <code>child:none</code></td><td>posts that have child posts, or don't</td></tr>

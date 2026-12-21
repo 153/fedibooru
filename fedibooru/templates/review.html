@@ -2,6 +2,7 @@
 {% set moderates = true %}
 {% block title %}Review - {{ booru.title }}{% endblock %}
 {% block content %}<h1>Waiting for approval</h1>
+{% if flagged %}<p class="flash"><a href="{{ booru.path }}/flags">{{ many(flagged, 'flagged post', 'flagged posts') }}</a> {{ 'waits' if flagged == 1 else 'wait' }} for a moderator too.</p>{% endif %}
 {% for p in posts %}<div class="waiting"><a href="{{ p.path }}"><img src="{{ p.thumb_src }}" alt="Post {{ p.number }}"></a>
   <div><p>{{ person(p.uploader) }}, {{ when(p.published_at) }}, rated <strong>{{ p.rating }}</strong></p>
   <p>{% for t in tags_of[p.id] %}<span class="tag-{{ t.type }}">{{ t.name|words }}</span>{{ ', ' if not loop.last }}{% endfor %}</p>
@@ -9,4 +10,4 @@
   <form method="post" action="{{ p.path }}/remove">{{ token(csrf) }}<input type="hidden" name="back" value="{{ booru.path }}/review"><input name="reason" placeholder="Why not" aria-label="Why not" maxlength="500"><button class="danger">Turn down</button></form></div></div></div>{% endfor %}
 {% for c in comments %}<div class="comment"><p class="meta">{{ person(c.author) }} on <a href="{{ c.post.path }}">post {{ c.post.number }}</a>, {{ when(c.published_at) }}</p><div class="text">{{ c.text|text(booru.path) }}</div>
   <div class="actions">{% for action, label in (('approve', 'Approve'), ('remove', 'Turn down')) %}<form method="post" action="/comments/{{ c.id }}/{{ action }}">{{ token(csrf) }}<input type="hidden" name="back" value="{{ booru.path }}/review"><button>{{ label }}</button></form>{% endfor %}</div></div>{% endfor %}
-{% if not posts and not comments %}<p class="empty">Nothing is waiting.</p>{% endif %}{% endblock %}
+{% if not posts and not comments and not flagged %}<p class="empty">Nothing is waiting.</p>{% endif %}{% endblock %}

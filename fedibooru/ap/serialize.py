@@ -93,7 +93,7 @@ def post_object(db: Session, post: Post) -> dict:
         "number": post.number, "rating": post.rating, "booruTags": [{"name": t.name, "tagType": t.type} for t in found],
         "sourceUrl": post.source, "description": post.description, "sha256": post.sha256, "fileSize": post.size,
         "thumbnail": f"{urls.base()}/thumb/{post.id}", "uploader": uploader.ap_id if uploader and not uploader.deleted else None,
-        "favourites": post.score, "tagsLocked": post.tags_locked})
+        "favourites": post.fav_count, "score": post.score, "tagsLocked": post.tags_locked})
 
 
 def comment_object(comment: Comment) -> dict:

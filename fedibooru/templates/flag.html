@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% from "macros.html" import token, person, when %}
+{% block title %}Flag post {{ post.number }} - {{ booru.title }}{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Flag post {{ post.number }} for removal</h1>
+<p><a href="{{ post.path }}"><img src="{{ post.thumb_src }}" alt="Post {{ post.number }}"></a></p>
+<p>A flag asks the moderators to remove a post, such as a copy of another, a poor version, or one that breaks
+  <a href="{{ booru.path }}/about">the rules</a>. Everyone can see it on the post, with your name and reason.
+  For something illegal or private, <a href="{{ post.path }}/report">report it</a> instead: that goes quietly to the moderators.</p>
+{% if kept %}<p class="flash">A moderator kept this post after an earlier flag ({{ kept.reason }}){% if kept.resolver %}: {{ person(kept.resolver) }}, {{ when(kept.resolved_at) }}{% endif %}.</p>{% endif %}
+{% if flags %}<p>Flagged already:</p><ul>{% for f in flags %}<li>{{ f.reason }} <span class="meta">({{ person(f.user) }})</span></li>{% endfor %}</ul>{% endif %}
+<form method="post" class="stack">{{ token(csrf) }}
+  <label>Why should it be removed? <textarea name="reason" rows="3" minlength="5" maxlength="1000" required></textarea></label>
+  <button>Flag it</button></form>{% endblock %}

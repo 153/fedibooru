@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% from "macros.html" import person, when %}
+{% block title %}Flags - {{ booru.title }}{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>{{ 'Closed flags' if closed else 'Flagged posts' }}</h1>
+<p class="meta">{% if closed %}<a href="{{ booru.path }}/flags">Open flags</a>{% else %}Posts someone has asked to have removed, waiting for a moderator.
+  <a href="{{ booru.path }}/flags?closed=true">Closed flags</a>{% endif %}</p>
+{% if rows %}<ul class="flag-list">{% for f in rows %}<li>
+  {% if f.post.status == 'live' and f.post.rating in seen %}<a href="{{ f.post.path }}"><img src="{{ f.post.thumb_src }}" alt="Post {{ f.post.number }}"></a>{% endif %}
+  <div><p><a href="{{ f.post.path }}">Post {{ f.post.number }}</a>: {{ f.reason }}</p>
+  <p class="meta">{{ person(f.user) }}, {{ when(f.created_at) }}{% if f.outcome %}. {{ 'Removed' if f.outcome == 'removed' else 'Kept' }}{% if f.resolver %} by {{ person(f.resolver) }}{% endif %}{% endif %}</p></div></li>{% endfor %}</ul>
+{% else %}<p class="empty">{{ 'None yet.' if closed else 'No posts are flagged.' }}</p>{% endif %}
+{% endblock %}
