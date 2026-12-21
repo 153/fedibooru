@@ -146,7 +146,7 @@ def server_blocked(booru: Booru, user: User | None) -> bool:
 
 
 def set_moderation(db: Session, user: User, booru: Booru, min_width: int = 0, min_height: int = 0, min_tags: int = 0,
-                   need_source: bool = False, flags_to_hide: int = 0, blocked_servers: str = "") -> list[str]:
+                   need_source: bool = False, flags_to_hide: int = 0, blocked_servers: str = "", turn_down_reasons: str | None = None) -> list[str]:
     """Quality rules for uploads, hiding flagged posts, and servers the booru blocks. Returns what changed."""
     must_moderate(db, user, booru)
     for label, value, most in (("Narrowest", min_width, 20_000), ("Shortest", min_height, 20_000), ("Fewest tags", min_tags, 100),
@@ -163,8 +163,10 @@ def set_moderation(db: Session, user: User, booru: Booru, min_width: int = 0, mi
             raise ServiceError(f"“{word}” isn't another server's name, like example.com.")
         servers.append(word.split(":")[0])
     servers = list(dict.fromkeys(servers))[:500]
+    from .notices import clean_reasons
     new = dict(min_width=min_width, min_height=min_height, min_tags=min_tags, need_source=bool(need_source),
-               flags_to_hide=flags_to_hide, blocked_servers="\n".join(servers))
+               flags_to_hide=flags_to_hide, blocked_servers="\n".join(servers),
+               turn_down_reasons=booru.turn_down_reasons if turn_down_reasons is None else clean_reasons(turn_down_reasons))
     words = {"min_width": "narrowest upload", "min_height": "shortest upload", "min_tags": "fewest tags",
              "need_source": "a source needed", "flags_to_hide": "flags that hide a post"}
     changed = [f"{words[k]}: {getattr(booru, k)} → {v}" for k, v in new.items() if k in words and getattr(booru, k) != v]
@@ -172,6 +174,8 @@ def set_moderation(db: Session, user: User, booru: Booru, min_width: int = 0, mi
     if set(servers) != old_servers:
         added, gone = sorted(set(servers) - old_servers), sorted(old_servers - set(servers))
         changed += [f"blocked {s}" for s in added] + [f"unblocked {s}" for s in gone]
+    if new["turn_down_reasons"] != booru.turn_down_reasons:
+        changed.append("reasons for turning down changed")
     for k, v in new.items():
         setattr(booru, k, v)
     if changed:

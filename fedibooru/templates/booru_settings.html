@@ -47,6 +47,8 @@
     <span class="hint">It stays hidden from everyone but moderators until one of you keeps or removes it. Flags from new accounts don't count. 0: flags never hide a post.</span></label>
   <label>Servers blocked from this booru <textarea name="blocked_servers" rows="3" spellcheck="false" autocapitalize="off" placeholder="example.com">{{ booru.blocked_servers }}</textarea>
     <span class="hint">One a line. People there can't upload, tag, comment, vote or flag here; they can still look. Covers subdomains too. The server's admins can block a server from every booru.</span></label>
+  <label>Reasons for turning down <textarea name="turn_down_reasons" rows="6" maxlength="1200">{{ reasons|join('\n') }}</textarea>
+    <span class="hint">One a line, up to nine. Each is a button on the review page, and whoever sent the post is told the one you choose. Leave it empty for the usual ones.</span></label>
   <button>Save</button></form>
 <h2 id="counter">Post counter</h2>
 <p>The front page shows how many posts there are{% if digits %}, with these pictures{% else %} in plain digits{% endif %}.</p>

@@ -13,6 +13,12 @@
     <span class="last">{{ 'You: ' if last.sender_id == user.id }}{{ last.text|truncate(90) }}</span></a>
   <span class="meta">{{ when(last.created_at) }}{% if n %} · <strong>{{ n }} new</strong>{% endif %}</span></li>{% endfor %}</ul>
 {% else %}<p class="empty">No messages yet.</p>{% endif %}
+{% if told %}<h2 id="moderators">From moderators</h2>
+<ul class="rows notices">{% for n in told %}<li{% if not n.read_at %} class="unread"{% endif %}>
+  {%- set where = n.booru.title if n.booru else 'A booru' %}
+  <p>{% if n.kind == 'turned_down' %}{{ where }} didn't take your post {{ n.post_number }}.{% else %}{{ where }} removed your post {{ n.post_number }}.{% endif %}
+    {% if n.reason %}<br><span class="reason">Why: {{ n.reason }}</span>{% endif %}</p>
+  <p class="meta">{{ when(n.created_at) }}{% if n.booru %} · <a href="{{ n.booru.path }}/about">{{ n.booru.title }}'s rules</a>{% endif %}{% if not n.read_at %} · <strong>new</strong>{% endif %}</p></li>{% endfor %}</ul>{% endif %}
 <h2 id="who-may">Who can write to you</h2>
 <form method="post" action="/messages/settings" class="stack">{{ token(csrf) }}
   {% for key, label in FROM.items() %}<label class="check"><input type="radio" name="messages_from" value="{{ key }}"{% if user.messages_from == key %} checked{% endif %}> {{ label }}</label>{% endfor %}

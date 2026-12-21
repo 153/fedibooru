@@ -149,9 +149,12 @@ templates.env.globals.update(static_url=static_url, settings=settings, version=_
 
 def render(request: Request, name: str, user: User | None, status: int = 200, **ctx):
     waiting = unread = 0
+    moderator = False
     if user is not None:
         with SessionLocal() as db:
             waiting = duties(db, user)
+            from .. import needs
+            moderator = user.is_admin or waiting > 0 or db.scalar(select(needs.boorus_of(user).limit(1).exists())) or False
             from ..messages import unread as unread_of
             unread = unread_of(db, user)
             if ctx.get("booru") is not None and "moderates" not in ctx:
@@ -160,7 +163,7 @@ def render(request: Request, name: str, user: User | None, status: int = 200, **
     theme, accent = look_of(request, user)
     booru = ctx.get("booru")
     own = booru is not None and booru.local and not (user is not None and user.own_look)
-    ctx.update(user=user, csrf=csrf_token(request), flashes=request.session.pop("flash", []), duties=waiting, unread=unread,
+    ctx.update(user=user, csrf=csrf_token(request), flashes=request.session.pop("flash", []), duties=waiting, unread=unread, moderator=moderator,
                theme=theme, accent=accent, themes=themes.THEMES, accent_presets=themes.ACCENT_PRESETS,
                booru_accent=booru.accent if booru is not None and not (user is not None and user.own_look) else "",
                booru_css=own and bool(booru.css),

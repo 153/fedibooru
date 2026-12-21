@@ -68,8 +68,12 @@ def person_at(request: Request, db: Session, user: User, handle: str) -> User:
 
 @router.get("/messages")
 def inbox_page(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
-    return render(request, "messages.html", user, talks=messages.conversations(db, user), blocked=messages.blocked(db, user),
-                  FROM=messages.FROM)
+    from .. import notices
+    told = notices.of(db, user)
+    page = render(request, "messages.html", user, talks=messages.conversations(db, user), blocked=messages.blocked(db, user),
+                  FROM=messages.FROM, told=told)
+    notices.mark_read(db, user)                    # shown now; the count by their name goes once they've been seen
+    return page
 
 
 @router.get("/messages/to")

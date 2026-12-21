@@ -175,10 +175,11 @@ def forget(db: Session, user: User) -> None:
     posts.drop_favourites(db, user)
     db.execute(delete(Follow).where(Follow.user_id == user.id))
     db.execute(delete(Role).where(Role.user_id == user.id, Role.role != "banned"))
-    from .models import Message, PersonBlock
+    from .models import Message, Notice, PersonBlock
     user.avatar = user.banner = None
     user.links = user.page_css = user.showcase = ""
     db.execute(delete(Message).where((Message.sender_id == user.id) | (Message.recipient_id == user.id), Message.reported.is_(None)))
+    db.execute(delete(Notice).where(Notice.user_id == user.id))
     db.execute(delete(PersonBlock).where((PersonBlock.user_id == user.id) | (PersonBlock.blocked_id == user.id)))
 
 

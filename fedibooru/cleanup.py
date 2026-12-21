@@ -93,7 +93,7 @@ def carry_out(db: Session, user: User, who: User, booru: Booru | None, reason: s
     done = plan(db, user, who, booru)
     reason = (reason or "").strip()[:300] or "Cleaned up after."
     for post in done.posts:
-        posts.remove(db, user, post, reason, "booru" if ban_files else "", quiet=True)
+        posts.remove(db, user, post, reason, "booru" if ban_files else "", quiet=True, tell=False)
     for comment in done.comments:
         comments.remove(db, user, comment, quiet=True)
     for change in done.tag_changes:                                 # newest first, so each goes back over the next

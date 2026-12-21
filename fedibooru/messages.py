@@ -182,8 +182,10 @@ def _mine(user: User):
 
 
 def unread(db: Session, user: User) -> int:
-    return db.scalar(select(func.count()).select_from(Message).where(
-        Message.recipient_id == user.id, Message.read_at.is_(None), Message.recipient_gone.is_(False))) or 0
+    """Messages not yet read, and word from moderators."""
+    from . import notices
+    return (db.scalar(select(func.count()).select_from(Message).where(
+        Message.recipient_id == user.id, Message.read_at.is_(None), Message.recipient_gone.is_(False))) or 0) + notices.unread(db, user)
 
 
 def conversations(db: Session, user: User) -> list[tuple[User, Message, int]]:

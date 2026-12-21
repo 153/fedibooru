@@ -432,8 +432,9 @@ def can_remove(db: Session, user: User | None, post: Post) -> bool:
             or (post.booru.local and post.uploader_id == user.id))
 
 
-def remove(db: Session, user: User, post: Post, reason: str = "", ban: str = "", quiet: bool = False) -> None:
-    """`ban`: "booru" or "server", to keep the picture from coming back. `quiet`: the caller logs it."""
+def remove(db: Session, user: User, post: Post, reason: str = "", ban: str = "", quiet: bool = False, tell: bool = True) -> None:
+    """`ban`: "booru" or "server", to keep the picture from coming back. `quiet`: the caller logs it. `tell`: the
+    uploader is told, if a moderator did it."""
     from .ap import outbound
     booru = post.booru
     if not can_remove(db, user, post):
@@ -455,6 +456,9 @@ def remove(db: Session, user: User, post: Post, reason: str = "", ban: str = "",
                           reason=clean_text(reason, 300)))
     held, reason = post.status == "held", clean_text(reason, 500)
     _remove_one(db, post, reason or ("Removed by the uploader." if post.uploader_id == user.id else "Removed by a moderator."))
+    if tell:
+        from . import notices
+        notices.tell(db, post, user, reason, held)
     if held:
         proposal = db.scalar(select(Proposal).where(Proposal.post_id == post.id, Proposal.kind == "upload"))
         if proposal is not None:

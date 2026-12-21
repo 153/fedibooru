@@ -470,3 +470,29 @@ document.querySelectorAll("a[data-zoom]").forEach((link) => {
     if (Math.abs(dx) > 70 && Math.abs(dy) < 50) document.querySelector(`a[rel="${dx < 0 ? "next" : "prev"}"]`)?.click();
   });
 });
+
+// The review page from the keyboard: J and K go from one waiting picture to the next, A approves it, a number turns
+// it down with that reason, X ticks it. Each one done leaves the page, so the next is first when it comes back.
+const cards = [...document.querySelectorAll("[data-card]")];
+if (cards.length) {
+  let at = 0;
+  const show = (n, scroll) => {
+    at = Math.max(0, Math.min(cards.length - 1, n));
+    cards.forEach((c, i) => c.classList.toggle("current", i === at));
+    if (scroll) cards[at].scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+  document.querySelector("p.keys").hidden = false;
+  show(0);
+  cards.forEach((card, i) => card.addEventListener("focusin", () => show(i)));
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.target.closest("input, textarea, select")) return;
+    const card = cards[at], key = e.key.toLowerCase();
+    if (key === "j") show(at + 1, true);
+    else if (key === "k") show(at - 1, true);
+    else if (key === "a") card.querySelector("[data-approve]").click();
+    else if (key === "x") card.querySelector("input[type=checkbox]").click();
+    else if (/^[1-9]$/.test(key) && card.querySelector(`[data-key="${key}"]`)) card.querySelector(`[data-key="${key}"]`).click();
+    else return;
+    e.preventDefault();
+  });
+}

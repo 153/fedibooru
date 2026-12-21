@@ -118,6 +118,7 @@ class Booru(Base):
     title: Mapped[str]
     description: Mapped[str] = mapped_column(Text, default="")
     rules: Mapped[str] = mapped_column(Text, default="")
+    turn_down_reasons: Mapped[str] = mapped_column(Text, default="", server_default="")    # one a line; empty: the usual ones
     accent: Mapped[str] = mapped_column(default="")
     css: Mapped[str] = mapped_column(Text, default="", server_default="")   # its moderators' own styles; not federated
     logo: Mapped[str | None]                                       # here: a file's name. Elsewhere: an address
@@ -651,3 +652,19 @@ class Delivery(Base):
     last_error: Mapped[str | None] = mapped_column(Text)
     next_attempt_at: Mapped[datetime] = mapped_column(default=utcnow)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class Notice(Base):
+    """Word from a booru's moderators to someone here: their post was turned down or removed, and why. Which moderator
+    isn't said."""
+    __tablename__ = "notices"
+    __table_args__ = (Index("ix_notices_user", "user_id", "id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    booru_id: Mapped[int | None] = mapped_column(ForeignKey("boorus.id"))
+    kind: Mapped[str]                                              # turned_down, removed
+    post_number: Mapped[int | None]
+    reason: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    read_at: Mapped[datetime | None]
+    booru: Mapped[Booru | None] = relationship()

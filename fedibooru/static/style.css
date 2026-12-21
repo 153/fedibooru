@@ -365,3 +365,19 @@ h2.tag-artist { color: var(--artist); } h2.tag-character { color: var(--characte
 .flash.done:hover, .flash.done:focus-within { animation-play-state: paused; }
 .flash.done button { font-weight: 600; }
 @keyframes fade-away { to { opacity: 0; visibility: hidden; } }
+
+/* The review page: each waiting picture big enough to judge, the reasons as buttons beside it. */
+.review-card { align-items: flex-start; } .review-card .look { flex: 0 0 auto; }
+.review-card .look img { max-width: min(26rem, 45vw); max-height: 24rem; width: auto; height: auto; display: block; background: var(--well); }
+.review-card .about { min-width: 0; flex: 1; } .review-card .about > p { margin: .2rem 0; }
+.review-card .turn-down { margin-top: .6rem; } .review-card .turn-down .meta { margin: 0 0 .3rem; }
+.review-card .reasons { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.review-card .reasons input { width: 12rem; }
+.review-card .reasons .n { display: inline-block; min-width: 1.1rem; font-size: .75rem; opacity: .75; }
+.review-card.current { box-shadow: inset 3px 0 0 var(--accent); padding-left: .6rem; }
+kbd { font-family: inherit; font-size: .85em; border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 3px; padding: 0 .3rem; }
+@media (max-width: 760px) {
+  .review-card { flex-wrap: wrap; } .review-card .look { flex: 1 1 calc(100% - 2.5rem); min-width: 0; }
+  .review-card .look img { width: 100%; max-width: 100%; max-height: 60vh; object-fit: contain; }
+  .review-card .reasons input { width: 100%; } p.keys { display: none; } .review-card .reasons .n { display: none; }
+}

@@ -47,13 +47,13 @@
     {% else %}
       <a href="/posts">Posts</a>
       <a href="/boorus">Boorus</a>
-      {% if user %}<a href="/reports">Needs you{% if duties %} <span class="count">{{ duties }}</span>{% endif %}</a>{% endif %}
+      {% if moderator %}<a href="/reports">Needs you{% if duties %} <span class="count">{{ duties }}</span>{% endif %}</a>{% endif %}
     {% endif %}
     {% if user %}
       <details class="menu"><summary>{{ user.username }}{% if booru and duties %} <span class="count" title="Needs you">{{ duties }}</span>{% endif %}{% if unread %} <span class="count" title="Unread messages">✉ {{ unread }}</span>{% endif %}</summary><div>
         <a href="/u/{{ user.username }}">Your page</a>
         <a href="/messages">Messages{% if unread %} ({{ unread }}){% endif %}</a>
-        {% if booru %}<a href="/reports">Needs you{% if duties %} ({{ duties }}){% endif %}</a>{% endif %}
+        {% if booru and moderator %}<a href="/reports">Needs you{% if duties %} ({{ duties }}){% endif %}</a>{% endif %}
         <a href="/sent">Sent to other servers</a>
         <a href="/settings">Settings</a>
         {% if user.is_admin or settings.invites_from_members %}<a href="/invites">Invite someone</a>{% endif %}

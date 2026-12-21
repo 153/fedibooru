@@ -1628,3 +1628,48 @@ def test_confirm_and_undo(ann, bob):
     bob.post(f"{path}/showcase", page=path)
     page = bob.get(path)
     assert "on your page now." in page and f'action="{path}/showcase" class="flash done"' in page
+
+
+def test_uploader_is_told_why(ann, bob):
+    b = ann.booru(policy="review")
+    first = bob.upload(b, "cat")
+    second = bob.upload(b, "dog")
+    page = ann.get(f"/b/{b}/review")
+    assert 'value="Wrong rating" data-key="2"' in page and "data-card" in page and 'name="other"' in page
+    ann.post(f"{first}/remove", page=f"/b/{b}/review", reason="Wrong rating", other="", back=f"/b/{b}/review")
+    assert "Turned down post 1. Whoever sent it is told why." in ann.get(f"/b/{b}/review")
+    ann.post(f"{second}/remove", page=f"/b/{b}/review", other="Already on the other booru", back=f"/b/{b}/review")
+    assert '<span class="count" title="Unread messages">✉ 2</span>' in bob.get("/")
+    inbox = bob.get("/messages")
+    assert "didn't take your post 1." in inbox and "Why: Wrong rating" in inbox and "Why: Already on the other booru" in inbox
+    assert "✉" not in bob.get("/")                                          # seen now
+    live = bob.upload(ann.booru(), "bird")
+    ann.post(f"{live}/remove", reason="")                                     # a moderator elsewhere, no reason given
+    inbox = bob.get("/messages")
+    assert "removed your post 1." in inbox
+    mine = bob.upload(ann.booru(), "fish")
+    bob.post(f"{mine}/remove")                                                # their own: nobody to tell
+    assert bob.get("/messages").count("your post") == 3
+    assert "From moderators" not in ann.get("/messages")
+
+
+def test_booru_reasons(ann, bob):
+    b = ann.booru(policy="review")
+    page = ann.get(f"/b/{b}/settings")
+    assert "Needs better tags\nWrong rating" in page
+    fields = dict(min_width=0, min_height=0, min_tags=0, flags_to_hide=0, blocked_servers="")
+    ann.post(f"/b/{b}/moderation", page=f"/b/{b}/settings", turn_down_reasons="Not a cat\n\nNot a cat\nToo dark", **fields)
+    with SessionLocal() as db:
+        assert db.scalar(select(Booru.turn_down_reasons).where(Booru.name == b)) == "Not a cat\nToo dark"
+    bob.upload(b, "dog")
+    page = ann.get(f"/b/{b}/review")
+    assert 'value="Too dark" data-key="2"' in page and "Wrong rating" not in page and "<kbd>2</kbd> turn it down" in page
+    ann.post(f"/b/{b}/moderation", page=f"/b/{b}/settings", turn_down_reasons="", **fields)
+    assert "Wrong rating" in ann.get(f"/b/{b}/review")
+
+
+def test_needs_you_only_for_moderators(ann):
+    plain = Person()
+    assert 'href="/reports"' not in plain.get("/") and 'href="/reports"' not in plain.get("/help")
+    ann.booru()
+    assert 'href="/reports">Needs you' in ann.get("/")

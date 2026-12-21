@@ -11,14 +11,21 @@
 <form method="post" action="{{ booru.path }}/review" id="bulk" class="inline-form bulk-bar">{{ token(csrf) }}
   <label class="check" hidden><input type="checkbox" data-tick-all="bulk"> All</label>
   <button name="action" value="approve">Approve ticked</button>
-  <input name="reason" placeholder="Why not (optional)" aria-label="Why not" maxlength="500">
+  <input name="reason" placeholder="Why not (optional)" aria-label="Why not" maxlength="500" list="reasons">
+  <datalist id="reasons">{% for r in reasons %}<option value="{{ r }}">{% endfor %}</datalist>
   <button class="danger" name="action" value="remove">Turn down ticked</button></form>{% endif %}
-{% for p in posts %}<div class="waiting"><input type="checkbox" name="post" value="{{ p.number }}" form="bulk" aria-label="Tick post {{ p.number }}">
-  <a href="{{ p.path }}"><img src="{{ p.thumb_src }}" alt="Post {{ p.number }}"></a>
-  <div><p>{{ person(p.uploader) }}, {{ when(p.published_at) }}, rated <strong>{{ p.rating }}</strong></p>
-  <p>{% for t in tags_of[p.id] %}<span class="tag-{{ t.type }}">{{ t.name|words }}</span>{{ ', ' if not loop.last }}{% endfor %}</p>
-  <div class="actions"><form method="post" action="{{ p.path }}/approve">{{ token(csrf) }}<button>Approve</button></form>
-  <form method="post" action="{{ p.path }}/remove">{{ token(csrf) }}<input type="hidden" name="back" value="{{ booru.path }}/review"><input name="reason" placeholder="Why not" aria-label="Why not" maxlength="500"><button class="danger">Turn down</button></form></div></div></div>{% endfor %}
+{% if posts %}<p class="hint keys" hidden>On a keyboard: <kbd>J</kbd> and <kbd>K</kbd> go from one picture to the next, <kbd>A</kbd> approves,
+  <kbd>1</kbd>{% if reasons|length > 1 %} to <kbd>{{ reasons|length }}</kbd>{% endif %} turn{{ 's' if reasons|length == 1 }} it down with that reason, and <kbd>X</kbd> ticks it.</p>{% endif %}
+{% for p in posts %}<div class="waiting review-card" data-card><input type="checkbox" name="post" value="{{ p.number }}" form="bulk" aria-label="Tick post {{ p.number }}">
+  <a class="look" href="{{ p.path }}">{% if p.kind == 'picture' %}<img src="{{ p.file_src }}" alt="Post {{ p.number }}" loading="lazy">{% else %}<img src="{{ p.thumb_src }}" alt="Post {{ p.number }}, a {{ p.kind }}">{% endif %}</a>
+  <div class="about"><p>{{ person(p.uploader) }}, {{ when(p.published_at) }}, rated <strong>{{ p.rating }}</strong>{% if p.width %} · {{ p.width }} × {{ p.height }}{% endif %}</p>
+  <p>{% for t in tags_of[p.id] %}<span class="tag-{{ t.type }}">{{ t.name|words }}</span>{{ ', ' if not loop.last }}{% else %}<span class="meta">No tags</span>{% endfor %}</p>
+  {% if p.source %}<p class="meta">From {{ p.source|truncate(80) }}</p>{% endif %}
+  <form method="post" action="{{ p.path }}/approve">{{ token(csrf) }}<button data-approve>Approve</button></form>
+  <form method="post" action="{{ p.path }}/remove" class="turn-down">{{ token(csrf) }}<input type="hidden" name="back" value="{{ booru.path }}/review">
+    <p class="meta">Turn down because:</p>
+    <div class="reasons"><input name="other" placeholder="Something else" aria-label="Another reason" maxlength="500"><button class="danger small">Turn down</button>
+    {% for r in reasons %}<button class="danger small" name="reason" value="{{ r }}" data-key="{{ loop.index }}"><span class="n">{{ loop.index }}</span> {{ r }}</button>{% endfor %}</div></form></div></div>{% endfor %}
 {% for c in comments %}<div class="comment waiting-comment"><input type="checkbox" name="comment" value="{{ c.id }}" form="bulk" aria-label="Tick this comment">
   <div><p class="meta">{{ person(c.author) }} on <a href="{{ c.post.path }}">post {{ c.post.number }}</a>, {{ when(c.published_at) }}</p><div class="text">{{ c.text|text(booru.path) }}</div>
   <div class="actions">{% for action, label in (('approve', 'Approve'), ('remove', 'Turn down')) %}<form method="post" action="/comments/{{ c.id }}/{{ action }}">{{ token(csrf) }}<input type="hidden" name="back" value="{{ booru.path }}/review"><button>{{ label }}</button></form>{% endfor %}</div></div></div>{% endfor %}

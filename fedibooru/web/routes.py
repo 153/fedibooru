@@ -632,7 +632,8 @@ def booru_settings_page(request: Request, handle: str, user: User = Depends(requ
     booru = moderated(request, db, user, handle)
     from .. import notes
     people = boorus.people(db, booru)
-    return render(request, "booru_settings.html", user, booru=booru, people=people,
+    from ..notices import reasons_of
+    return render(request, "booru_settings.html", user, booru=booru, people=people, reasons=reasons_of(booru),
                   note_counts=notes.counts(db, booru, [r.user_id for r in people]),
                   used=posts.used(db, Post.booru_id == booru.id), digits=boorus.digits(db, booru),
                   css=request.session.pop("css_draft", None) or booru.css)
@@ -692,9 +693,10 @@ def booru_settings(request: Request, handle: str, title: str = Form(""), descrip
 @router.post("/b/{handle}/moderation", dependencies=FORM)
 def booru_moderation(request: Request, handle: str, min_width: int = Form(0), min_height: int = Form(0), min_tags: int = Form(0),
                      need_source: bool = Form(False), flags_to_hide: int = Form(0), blocked_servers: str = Form(""),
-                     user: User = Depends(require_user), db: Session = Depends(get_db)):
+                     turn_down_reasons: str = Form(""), user: User = Depends(require_user), db: Session = Depends(get_db)):
     booru = moderated(request, db, user, handle)
-    changed = boorus.set_moderation(db, user, booru, min_width, min_height, min_tags, need_source, flags_to_hide, blocked_servers)
+    changed = boorus.set_moderation(db, user, booru, min_width, min_height, min_tags, need_source, flags_to_hide, blocked_servers,
+                                    turn_down_reasons)
     flash(request, "Saved." if changed else "Nothing changed.")
     return go(f"{booru.path}/settings#moderation")
 
@@ -825,7 +827,9 @@ def review_page(request: Request, handle: str, user: User = Depends(require_user
     for who in [p.uploader for p in held] + [c.author for c in talk]:
         if who is not None:
             counts.setdefault(who.id, [who, 0])[1] += 1
+    from ..notices import reasons_of
     return render(request, "review.html", user, booru=booru, posts=held, tags_of={p.id: tags.of(db, p) for p in held},
+                  reasons=reasons_of(booru),
                   comments=talk, flagged=len(flags.waiting(db, [booru.id])),
                   senders=sorted((tuple(v) for v in counts.values()), key=lambda v: -v[1]),
                   note_counts=notes.counts(db, booru, counts))
@@ -1023,15 +1027,21 @@ def report(request: Request, handle: str, number: int, kind: str = Form(""), tex
 def approve(request: Request, handle: str, number: int, user: User = Depends(require_user), db: Session = Depends(get_db)):
     post = post_at(request, db, user, handle, number)
     posts.approve(db, user, post)
+    flash(request, f"Approved post {post.number}.", "done")
     return go(f"{post.booru.path}/review")
 
 
 @router.post("/b/{handle}/{number:int}/remove", dependencies=FORM)
-def remove(request: Request, handle: str, number: int, reason: str = Form(""), ban: str = Form(""), back: str = Form(""),
-           user: User = Depends(require_user), db: Session = Depends(get_db)):
+def remove(request: Request, handle: str, number: int, reason: str = Form(""), other: str = Form(""), ban: str = Form(""),
+           back: str = Form(""), user: User = Depends(require_user), db: Session = Depends(get_db)):
+    """`reason`: one of the booru's reasons, from its button; `other`: typed in."""
     post = post_at(request, db, user, handle, number)
-    posts.remove(db, user, post, reason, ban)
-    flash(request, "The post is removed." if post.status == "removed" else f"{post.booru.domain} has been asked to remove it.")
+    held = post.status == "held"
+    posts.remove(db, user, post, reason.strip() or other, ban)
+    if held and post.status == "removed":
+        flash(request, f"Turned down post {post.number}." + (" Whoever sent it is told why." if (reason.strip() or other.strip()) else ""), "done")
+    else:
+        flash(request, "The post is removed." if post.status == "removed" else f"{post.booru.domain} has been asked to remove it.")
     return go(safe_path(back) if back else post.booru.path)
 
 
