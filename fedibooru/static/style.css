@@ -203,8 +203,7 @@ footer.site .theme-pick input[type=color], .accent-choice input[type=color] { wi
 /* a booru's address on the Fediverse */
 .fedi-address { display: flex; flex-direction: column; gap: .2rem; margin: 0 0 .8rem; }
 .fedi-address .label { font-size: .8rem; color: var(--faint); }
-.fedi-address .copyable { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
-.fedi-address code { user-select: all; overflow-wrap: anywhere; font-size: .95rem; }
-.fedi-address .hint { font-size: .78rem; } .fedi-address .hint code { font-size: inherit; }
-main.front .fedi-address { align-items: center; margin-bottom: .6rem; }
-main.front .fedi-address .copyable { justify-content: center; }
+.fedi-address code { user-select: all; overflow-wrap: anywhere; font-size: .95rem; cursor: copy; align-self: flex-start; border-radius: 3px; }
+.fedi-address code:hover { outline: 1px dashed var(--faint); outline-offset: 2px; }
+.fedi-address code.copied::after { content: " ✓"; color: var(--accent); }
+main.front .fedi-address { align-items: center; margin-bottom: .6rem; } main.front .fedi-address code { align-self: center; }

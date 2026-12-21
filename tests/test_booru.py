@@ -711,8 +711,7 @@ def test_booru_address_is_shown(ann, guest):
     b = ann.booru()
     for page in (f"/b/{b}", f"/b/{b}/posts"):
         shown = guest.get(page)
-        assert f'<code>!{b}@testserver</code><button type="button" class="small plain" data-copy="!{b}@testserver" hidden>Copy</button>' in shown
-        assert f"<code>@{b}@testserver</code>" in shown
+        assert f'<code data-copy title="Click to copy">!{b}@testserver</code>' in shown and "Mastodon" not in shown
     ann.post(f"/b/{b}/settings", page=f"/b/{b}/settings", title="Giko Booru", description=" giko booru ", max_rating="safe",
              upload_policy="anyone", comment_policy="anyone", listed="true")
     assert "<p> giko booru </p>" not in guest.get(f"/b/{b}/posts")      # only the title again: not shown twice

@@ -295,17 +295,25 @@ document.querySelectorAll("form[enctype]:not([data-upload])").forEach((form) => 
 }));
 window.addEventListener("pageshow", () => document.querySelectorAll("form[enctype] button").forEach((b) => { b.disabled = false; }));
 
-// Copy buttons, such as the one beside a booru's address.
-document.querySelectorAll("button[data-copy]").forEach((button) => {
-  button.hidden = false;
-  button.addEventListener("click", async () => {
+// Click to copy, as on a booru's address.
+document.querySelectorAll("[data-copy]").forEach((text) => {
+  text.tabIndex = 0;
+  text.setAttribute("role", "button");
+  text.setAttribute("aria-label", "Copy " + text.textContent);
+  const copy = async () => {
+    let done = false;
     try {
-      await navigator.clipboard.writeText(button.dataset.copy);
-      button.textContent = "Copied";
+      await navigator.clipboard.writeText(text.textContent);
+      done = true;
     } catch {
-      getSelection().selectAllChildren(button.previousElementSibling);    // the older way, or by hand
-      button.textContent = document.execCommand("copy") ? "Copied" : "Press Ctrl+C";
+      getSelection().selectAllChildren(text);                          // the older way, or by hand
+      done = document.execCommand("copy");
+      if (done) getSelection().removeAllRanges();
     }
-    setTimeout(() => { button.textContent = "Copy"; }, 2000);
-  });
+    text.classList.toggle("copied", done);
+    text.title = done ? "Copied" : "Press Ctrl+C to copy";
+    setTimeout(() => { text.classList.remove("copied"); text.title = "Click to copy"; }, 2000);
+  };
+  text.addEventListener("click", copy);
+  text.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); copy(); } });
 });
