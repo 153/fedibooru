@@ -188,4 +188,4 @@ def merge(found: list[Tag]) -> list[Tag]:
     for tag in found:
         if tag.name not in by_name or tag.count > by_name[tag.name].count:
             by_name[tag.name] = tag
-    return sorted(by_name.values(), key=lambda t: (TYPES.index(t.type), t.name))
+    return sorted(by_name.values(), key=lambda t: (TYPES.index(t.type), -t.count, t.name))   # the most used first

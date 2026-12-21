@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 from datetime import timedelta
 
 from sqlalchemy import func, select
@@ -11,7 +13,7 @@ from . import files, urls
 from .accounts import check_name_free
 from .config import RATINGS, settings
 from .errors import ServiceError
-from .models import Booru, Comment, Follow, LogEntry, Post, Role, User, utcnow
+from .models import Booru, Comment, Follow, KeyValue, LogEntry, Post, Role, User, utcnow
 from .security import generate_keypair, valid_name
 from .text import clean_line, clean_text
 
@@ -233,3 +235,41 @@ def followed(db: Session, user: User | None) -> list[Booru]:
 def directory(db: Session, local: bool) -> list[Booru]:
     return list(db.scalars(select(Booru).where(Booru.local.is_(local), Booru.deleted.is_(False), Booru.listed)
                            .order_by(Booru.post_count.desc(), Booru.name).limit(200)))
+
+
+# ---- the post counter on a booru's front page ---------------------------------------------------------------
+
+
+def digits(db: Session, booru: Booru) -> list[str] | None:
+    """The names of the pictures for 0 to 9, if the booru has a set of its own."""
+    row = db.get(KeyValue, f"counter:{booru.id}") if booru.local else None
+    return json.loads(row.value) if row else None
+
+
+def set_digits(db: Session, user: User, booru: Booru, uploads: list[tuple[str, bytes]]) -> None:
+    """Ten pictures, each with its digit in its file name, as in 0.gif or digit_7.png."""
+    must_moderate(db, user, booru)
+    found: dict[int, bytes] = {}
+    for filename, data in uploads:
+        number = re.sub(r"\D", "", filename.rsplit(".", 1)[0])
+        if len(number) != 1:
+            raise ServiceError(f"“{filename}” should be named after its digit, as in 7.gif.")
+        if int(number) in found:
+            raise ServiceError(f"There are two pictures for {number}.")
+        found[int(number)] = data
+    if missing := [str(n) for n in range(10) if n not in found]:
+        raise ServiceError(f"Choose all ten digits at once. {', '.join(missing)} {'is' if len(missing) == 1 else 'are'} missing.")
+    names = [files.save_digit(found[n]) for n in range(10)]
+    row = db.get(KeyValue, f"counter:{booru.id}")
+    if row:
+        row.value = json.dumps(names)
+    else:
+        db.add(KeyValue(key=f"counter:{booru.id}", value=json.dumps(names)))
+    db.commit()
+
+
+def drop_digits(db: Session, user: User, booru: Booru) -> None:
+    must_moderate(db, user, booru)
+    if row := db.get(KeyValue, f"counter:{booru.id}"):
+        db.delete(row)
+        db.commit()

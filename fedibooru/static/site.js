@@ -231,6 +231,36 @@ function uploader(form) {
 }
 document.querySelectorAll("form[data-upload]").forEach(uploader);
 
+// Changing tags on several posts: while it's open, a click on a picture ticks it, and a shift-click ticks all from the last.
+const bulk = document.querySelector("details.bulk");
+if (bulk) {
+  const picks = [...document.querySelectorAll(".grid .pick")], count = bulk.querySelector("[data-ticked]");
+  const all = bulk.querySelector("[data-tick-all]");
+  let last = null;
+  const tally = () => {
+    const n = picks.filter((p) => p.checked).length;
+    count.textContent = n ? `(${n} ticked)` : "";
+    all.textContent = n === picks.length ? "Untick all" : "Tick all on this page";
+  };
+  const tick = (pick, on, range) => {
+    const to = picks.indexOf(pick), from = range && last !== null ? last : to;
+    picks.slice(Math.min(from, to), Math.max(from, to) + 1).forEach((p) => { p.checked = on; });
+    last = to;
+    tally();
+  };
+  all.hidden = false;
+  all.addEventListener("click", () => { const on = !picks.every((p) => p.checked); picks.forEach((p) => { p.checked = on; }); tally(); });
+  picks.forEach((pick) => {
+    pick.addEventListener("click", (e) => tick(pick, pick.checked, e.shiftKey));
+    pick.nextElementSibling.addEventListener("click", (e) => {
+      if (!bulk.open || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      tick(pick, !pick.checked, e.shiftKey);
+    });
+  });
+  tally();
+}
+
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.target.closest("input, textarea, select, summary")) return;
   const way = { ArrowLeft: "prev", ArrowRight: "next" }[e.key];

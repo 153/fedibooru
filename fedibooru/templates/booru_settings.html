@@ -18,6 +18,14 @@
   <button>Save</button>
 </form>
 <p class="meta">Its pictures take up {{ used|size }}{% if settings.booru_storage_mb %} of {{ (settings.booru_storage_mb * 1000000)|size }}{% endif %}.</p>
+<h2 id="counter">Post counter</h2>
+<p>The front page shows how many posts there are{% if digits %}, with these pictures{% else %} in plain digits{% endif %}.</p>
+{% if digits %}<p class="counter">{% for name in digits %}<img src="/counter/{{ name }}" alt="{{ loop.index0 }}">{% endfor %}</p>{% endif %}
+<form method="post" action="{{ booru.path }}/counter" enctype="multipart/form-data" class="stack">{{ token(csrf) }}
+  <label>{{ 'Other' if digits else 'Your own' }} digits <input type="file" name="digit" accept="image/png,image/gif,image/webp,image/jpeg" multiple required>
+    <span class="hint">Ten pictures, chosen together, each named after its digit: 0.gif, 1.gif and so on to 9.gif. Up to 400 pixels and 500 kB each. Animated GIFs stay animated. Only use pictures you may share.</span></label>
+  <button>Use them</button></form>
+{% if digits %}<form method="post" action="{{ booru.path }}/counter">{{ token(csrf) }}<button class="plain" name="drop" value="true">Go back to plain digits</button></form>{% endif %}
 <h2 id="people">People</h2>
 <ul class="rows">{% for r in people %}<li>{{ person(r.user) }} <span class="mark">{{ ROLES[r.role] }}</span>
   <form class="inline" method="post" action="{{ booru.path }}/role">{{ token(csrf) }}<input type="hidden" name="who" value="{{ r.user.username }}@{{ r.user.domain }}"><button class="small plain" name="role" value="">Take away</button></form></li>{% endfor %}</ul>

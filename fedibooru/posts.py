@@ -6,6 +6,7 @@ What's done to a booru here happens at once. What's done to one elsewhere become
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 
 from sqlalchemy import delete, func, or_, select, update
@@ -213,8 +214,8 @@ def may_describe(db: Session, user: User, post: Post) -> bool:
 
 
 def apply(db: Session, user: User, post: Post, put: dict[str, str | None], take: list[str], rating: str | None = None,
-          source: str | None = None, description: str | None = None) -> None:
-    """Change a post in a booru here. The caller commits."""
+          source: str | None = None, description: str | None = None) -> bool:
+    """Change a post in a booru here, and say whether anything changed. The caller commits."""
     from .ap import outbound
     moderator = boorus.moderates(db, user, post.booru)
     boorus.may_upload(db, user, post.booru)
@@ -250,12 +251,88 @@ def apply(db: Session, user: User, post: Post, put: dict[str, str | None], take:
     tags.check([t.name for t in now])
     notes += [f"{t.name} is now {t.type}" for t in now if types.get(t.name, t.type) != t.type]
     if not (added or removed or notes):
-        return
+        return False
     post.updated_at = utcnow()
     db.add(TagChange(post_id=post.id, user_id=user.id, added=" ".join(added), removed=" ".join(removed), note="; ".join(notes)))
     db.flush()
     if post.status == "live":
         outbound.announce_post(db, post)
+    return True
+
+
+MOST_IN_BULK = 1000
+
+
+def may_bulk(db: Session, user: User | None, booru: Booru) -> bool:
+    """Changing many posts at once: for people whose uploads needn't wait, in boorus here."""
+    if user is None or not booru.local:
+        return False
+    try:
+        boorus.may_upload(db, user, booru)
+    except ServiceError:
+        return False
+    return boorus.known(db, user, booru)
+
+
+def bulk_change(text: str) -> tuple[dict[str, str | None], list[str]]:
+    """Tags to add, and those with - before them to take away."""
+    words = [w for w in re.split(r"[\s,]+", text or "") if w]
+    put = tags.parse(" ".join(w for w in words if not w.startswith("-")))
+    take = []
+    for word in (w[1:] for w in words if w.startswith("-")):
+        prefix, colon, rest = word.partition(":")
+        if name := tags.clean_name(rest if colon and rest and prefix.lower() in tags.PREFIXES else word):
+            take.append(name)
+    if not (put or take):
+        raise ServiceError("Type the tags to add, and the ones to take away with - before them.")
+    if both := set(put) & set(take):
+        raise ServiceError(f"“{sorted(both)[0]}” is both added and taken away.")
+    return put, take
+
+
+def bulk(db: Session, user: User, booru: Booru, text: str, numbers: list[int], search_text: str | None = None
+         ) -> tuple[int, int, list[str]]:
+    """Change the tags of the posts with these numbers, or, for a moderator, of every post a search finds.
+    Returns how many changed, how many already were that way, and what went wrong with others."""
+    from . import search
+    from .ap import outbound
+    if not may_bulk(db, user, booru):
+        raise ServiceError("Changing many posts at once is for people whose posts here don't wait for a moderator.", 403)
+    moderator = boorus.moderates(db, user, booru)
+    put, take = bulk_change(text)
+    if search_text is not None:
+        if not moderator:
+            raise ServiceError("Only this booru's moderators can change every post in a search.", 403)
+        found, total = search.find(db, search_text, booru, user, 1, MOST_IN_BULK)
+        if total > MOST_IN_BULK:
+            raise ServiceError(f"That search finds more than {MOST_IN_BULK:,} posts. Narrow it down, and do it in parts.")
+    else:
+        numbers = sorted(set(numbers))
+        if not numbers:
+            raise ServiceError("Tick the posts to change first.")
+        if len(numbers) > MOST_IN_BULK:
+            raise ServiceError(f"That's more than {MOST_IN_BULK:,} posts.")
+        found = list(db.scalars(select(Post).where(Post.booru_id == booru.id, Post.number.in_(numbers),
+                                                    Post.status != "removed").order_by(Post.number)))
+    if not moderator:
+        if ratelimit.tag_changes.wait((user.id,)) or len(found) > ratelimit.tag_changes.limit:
+            raise ServiceError(f"You can change up to {ratelimit.tag_changes.limit} posts in ten minutes. Try fewer, or later.", 429)
+    changed, same, problems = 0, 0, []
+    for post in found:
+        number = post.number
+        try:
+            if apply(db, user, post, dict(put), list(take)):
+                db.commit()                                    # each on its own, so one that can't doesn't undo the rest
+                changed += 1
+                if not moderator:
+                    ratelimit.tag_changes.count((user.id,))
+            else:
+                same += 1
+        except ServiceError as e:
+            db.rollback()
+            problems.append(f"Post {number}: {e.message}")
+    outbound.wake()
+    return changed, same, problems
 
 
 def undo(db: Session, user: User, change: TagChange) -> None:

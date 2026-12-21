@@ -13,9 +13,23 @@
   {{ tag_side(side, path, q) }}
 </aside>
 <div>
+  {% if booru and not q and page == 1 and booru.post_count %}<p class="counter" role="img" aria-label="{{ many(booru.post_count, 'post', 'posts') }}">
+    {%- for d in '{:d}'.format(booru.post_count) %}{% if digits %}<img src="/counter/{{ digits[d|int] }}" alt="">{% else %}<span>{{ d }}</span>{% endif %}{% endfor -%}
+  </p>{% endif %}
   <p class="meta results">{% if total > 10000 %}More than 10,000 posts{% else %}{{ many(total, 'post', 'posts') }}{% endif %}{% if q %} for <strong>{{ q }}</strong>{% endif %}
     {% if user is none or user.show_rating == 'safe' %}{% if settings.max_rating != 'safe' %}, showing safe ones only{% endif %}{% endif %}</p>
-  {% if posts %}{{ grid(posts, q, show_booru=not booru) }}
+  {% if bulk and posts %}<details class="panel bulk"><summary>Change tags on several posts</summary>
+  <form method="post" action="{{ booru.path }}/bulk-tags" id="bulk" class="stack">{{ token(csrf) }}
+    <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="page" value="{{ page }}">
+    <label>Changes <input name="changes" data-tags="list" data-booru="{{ booru.handle }}" autocapitalize="off" spellcheck="false" required>
+      <span class="hint">Tags to add, and tags to take away with - before them, as in <code>cat artist:mei -dog</code>.</span></label>
+    <fieldset class="choices"><legend>Which posts</legend>
+      <label><input type="radio" name="which" value="ticked" checked> The ones I tick below <span class="hint" data-ticked></span></label>
+      {% if moderates %}<label><input type="radio" name="which" value="search"> Every post {{ 'in this search' if q else 'in this booru' }}, on every page <span class="hint">up to 1,000</span></label>{% endif %}
+    </fieldset>
+    <p><button>Change them</button> <button type="button" class="plain" data-tick-all hidden>Tick all on this page</button></p>
+  </form></details>{% endif %}
+  {% if posts %}{{ grid(posts, q, show_booru=not booru, pick="bulk" if bulk else "") }}
   {% elif q %}<p class="empty">Nothing has all of that. Try fewer tags, or see <a href="/help">how searching works</a>.</p>
   {% else %}<p class="empty">No posts yet.{% if booru %} <a href="{{ booru.path }}/upload">Add the first picture.</a>{% endif %}</p>{% endif %}
   {{ pager(path, page, total, 42, q) }}

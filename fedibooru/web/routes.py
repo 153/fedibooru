@@ -120,6 +120,15 @@ def thumb(post_id: int, user: User | None = Depends(current_user), db: Session =
     return response
 
 
+@router.get("/counter/{name}")
+def digit(name: str):
+    """A picture of a digit, for a booru's post counter."""
+    stem, _, ext = name.partition(".")
+    if len(stem) != 32 or not all(c in "0123456789abcdef" for c in stem) or ext not in files.MEDIA_TYPES:
+        raise HTTPException(404, "There's no such picture.")
+    return _file(files.digit_path(name), files.MEDIA_TYPES[ext], True)
+
+
 @router.get("/logo/{name}")
 def logo(name: str, db: Session = Depends(get_db)):
     if db.scalar(select(Booru.id).where(Booru.local, Booru.logo == name)) is None:
@@ -223,7 +232,27 @@ def booru_page(request: Request, handle: str, q: str = "", page: int = 1, user: 
     found, total = search.find(db, q, booru, user, page)
     return render(request, "posts.html", user, booru=booru, posts=found, total=total, page=page, q=q,
                   side=search.tags_among(db, found), follow=boorus.following(db, user, booru),
-                  moderates=boorus.moderates(db, user, booru))
+                  moderates=boorus.moderates(db, user, booru), bulk=posts.may_bulk(db, user, booru),
+                  digits=boorus.digits(db, booru) if not q and page == 1 else None)
+
+
+@router.post("/b/{handle}/bulk-tags", dependencies=FORM)
+def bulk_tags(request: Request, handle: str, changes: str = Form(""), post: list[int] = Form([]), which: str = Form("ticked"),
+              q: str = Form(""), page: int = Form(1), user: User = Depends(require_user), db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    try:
+        changed, same, problems = posts.bulk(db, user, booru, changes, post, q if which == "search" else None)
+    except ServiceError as e:
+        db.rollback()
+        flash(request, e.message, "bad")
+        return go(link_to(booru.path, q=q, page=page))
+    said = [f"Changed {changed} {'post' if changed == 1 else 'posts'}."]
+    if same:
+        said.append(f"{same} already had {'it' if same == 1 else 'them'} that way.")
+    if problems:
+        said.append(f"{len(problems)} couldn't be changed: " + "; ".join(problems[:5]) + (" …" if len(problems) > 5 else ""))
+    flash(request, " ".join(said), "bad" if problems else "info")
+    return go(link_to(booru.path, q=q, page=page))
 
 
 @router.get("/b/{handle}/about")
@@ -321,7 +350,21 @@ def moderated(request: Request, db: Session, user: User, handle: str) -> Booru:
 @router.get("/b/{handle}/settings")
 def booru_settings_page(request: Request, handle: str, user: User = Depends(require_user), db: Session = Depends(get_db)):
     booru = moderated(request, db, user, handle)
-    return render(request, "booru_settings.html", user, booru=booru, people=boorus.people(db, booru), used=posts.used(db, Post.booru_id == booru.id))
+    return render(request, "booru_settings.html", user, booru=booru, people=boorus.people(db, booru),
+                  used=posts.used(db, Post.booru_id == booru.id), digits=boorus.digits(db, booru))
+
+
+@router.post("/b/{handle}/counter", dependencies=FORM)
+def booru_counter(request: Request, handle: str, digit: list[UploadFile] = File([]), drop: bool = Form(False),
+                  user: User = Depends(require_user), db: Session = Depends(get_db)):
+    booru = moderated(request, db, user, handle)
+    if drop:
+        boorus.drop_digits(db, user, booru)
+        flash(request, "The counter shows plain digits again.")
+    else:
+        boorus.set_digits(db, user, booru, [(d.filename or "", d.file.read(files.DIGIT_MOST + 1)) for d in digit if d.filename])
+        flash(request, "Saved. The counter is on the booru's front page.")
+    return go(f"{booru.path}/settings#counter")
 
 
 @router.post("/b/{handle}/settings", dependencies=FORM)

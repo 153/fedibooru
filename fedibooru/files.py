@@ -180,6 +180,25 @@ def save_logo(data: bytes) -> str:
     return name
 
 
+DIGIT_MOST, DIGIT_PIXELS = 500_000, 400
+
+
+def save_digit(data: bytes) -> str:
+    """One picture of a post counter's set. Its name is made from what's in it, so it can be kept in browsers for good."""
+    if len(data) > DIGIT_MOST:
+        raise ServiceError(f"Each digit can have up to {DIGIT_MOST // 1000} kB.", 413)
+    picture = read(data, DIGIT_MOST)
+    if max(picture.width, picture.height) > DIGIT_PIXELS:
+        raise ServiceError(f"Each digit can be up to {DIGIT_PIXELS} pixels wide and high.")
+    name = f"{picture.sha256[:32]}.{picture.ext}"
+    _write(digit_path(name), picture.data)
+    return name
+
+
+def digit_path(name: str) -> Path:
+    return Path(settings.files) / "counters" / name
+
+
 def logo_path(name: str) -> Path:
     return _folder("logos", name) / f"{name}.webp"
 

@@ -4,10 +4,10 @@
 
 {% macro person(u) %}{% if u is none or u.deleted %}<span>deleted user</span>{% else %}<a href="/u/{{ u.handle }}">{{ u.username }}{% if not u.local %}<span class="at">@{{ u.domain }}</span>{% endif %}</a>{% endif %}{% endmacro %}
 
-{% macro grid(posts, q="", show_booru=false) %}
+{% macro grid(posts, q="", show_booru=false, pick="") %}
 <ul class="grid">
 {% for p in posts %}
-  <li><a href="{{ link_to(p.path, q=q) }}" class="rated-{{ p.rating }}" title="Post {{ p.number }}{% if p.score %}, {{ many(p.score, 'favourite', 'favourites') }}{% endif %}, {{ p.rating }}">
+  <li>{% if pick %}<input type="checkbox" class="pick" name="post" value="{{ p.number }}" form="{{ pick }}" aria-label="Tick post {{ p.number }}">{% endif %}<a href="{{ link_to(p.path, q=q) }}" class="rated-{{ p.rating }}" title="Post {{ p.number }}{% if p.score %}, {{ many(p.score, 'favourite', 'favourites') }}{% endif %}, {{ p.rating }}">
     <img src="{{ p.thumb_src }}" alt="Post {{ p.number }}" loading="lazy"></a>
     {% if show_booru %}<a class="in" href="{{ p.booru.path }}">{{ p.booru.title }}</a>{% endif %}</li>
 {% endfor %}

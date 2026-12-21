@@ -403,3 +403,56 @@ def test_limits(ann, monkeypatch):
     ann.upload(b, data=picture(size=(200, 200)), status=413)
     monkeypatch.setattr(settings, "upload_max_mb", 0)
     ann.upload(b, data=picture(size=(200, 200)), status=413)
+
+
+def test_bulk_tags(ann, bob):
+    b = ann.booru()
+    for n in range(4):
+        ann.upload(b, "cat" if n < 3 else "dog")
+    ann.post(f"/b/{b}/2/lock", locked="true")
+    page = f"/b/{b}"
+    assert 'class="pick"' in bob.get(page) and "Every post in this booru" not in bob.get(page)
+    r = bob.post(f"/b/{b}/bulk-tags", page=page, changes="red artist:mei -cat", post=["1", "2", "3", "99"])
+    assert r.status_code == 303
+    flashed = bob.get(page)
+    assert "Changed 2 posts." in flashed and "Post 2: A moderator has locked" in flashed
+    assert load(f"/b/{b}/1")[1] == ["mei", "red"] and load(f"/b/{b}/2")[1] == ["cat"]
+    assert bob.post(f"/b/{b}/bulk-tags", page=page, changes="red", post=["1"]).status_code == 303
+    assert "already had it that way" in bob.get(page)
+    bob.post(f"/b/{b}/bulk-tags", page=page, changes="x", which="search", q="red")
+    assert "moderators can change every post in a search" in bob.get(page) and found(b, "x") == []
+    for bad, says in (("", "Type the tags"), ("a -a", "both added and taken away"), ("score:5", "means something else")):
+        bob.post(f"/b/{b}/bulk-tags", page=page, changes=bad, post=["1"])
+        assert says in bob.get(page)
+    ann.post(f"/b/{b}/bulk-tags", page=page, changes="-red seen", which="search", q="red")
+    assert found(b, "red") == [] and found(b, "seen") == [3, 1]
+    history = ann.get(f"/b/{b}/1/history")
+    assert "seen" in history
+    closed = ann.booru(policy="review")
+    ann.upload(closed, "cat")
+    assert 'class="pick"' not in bob.get(f"/b/{closed}")
+    bob.post(f"/b/{closed}/bulk-tags", page=page, changes="x", post=["1"])
+    assert "wait for a moderator" in bob.get(f"/b/{closed}")
+
+
+def test_post_counter(ann, bob, guest):
+    b = ann.booru()
+    for _ in range(3):
+        ann.upload(b)
+    front = guest.get(f"/b/{b}")
+    assert 'class="counter" role="img" aria-label="3 posts"' in front and "<span>3</span>" in front
+    assert 'class="counter"' not in guest.get(f"/b/{b}?q=tagme")
+    def digit(n, name=None):
+        return ("digit", (name or f"{n}.gif", picture("GIF", (20, 40)), "image/gif"))
+    assert bob.post(f"/b/{b}/counter", page=f"/b/{b}", files=[digit(n) for n in range(10)]).status_code == 403
+    assert "9 is missing" in ann.post(f"/b/{b}/counter", page=f"/b/{b}/settings", files=[digit(n) for n in range(9)]).text
+    two = ann.post(f"/b/{b}/counter", page=f"/b/{b}/settings", files=[digit(n) for n in range(10)] + [digit(1, "one_1.gif")])
+    assert "two pictures for 1" in two.text
+    r = ann.post(f"/b/{b}/counter", page=f"/b/{b}/settings", files=[digit(n, f"counter_{n}.gif") for n in range(10)])
+    assert r.status_code == 303
+    front = guest.get(f"/b/{b}")
+    shown = re.findall(r'<img src="(/counter/[0-9a-f]{32}\.gif)" alt="">', front)
+    assert len(shown) == 1 and guest.c.get(shown[0]).headers["content-type"] == "image/gif"
+    assert guest.c.get("/counter/../../secret.gif").status_code == 404
+    ann.post(f"/b/{b}/counter", page=f"/b/{b}/settings", drop="true")
+    assert "<span>3</span>" in guest.get(f"/b/{b}")

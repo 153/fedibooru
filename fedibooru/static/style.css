@@ -68,8 +68,10 @@ footer.site { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .6rem; }
 .grid li { min-width: 0; text-align: center; font-size: .85rem; }
-.grid li > a:first-child { display: grid; place-items: center; aspect-ratio: 1; background: var(--well); border: 2px solid transparent; overflow: hidden; }
-.grid li > a:first-child:hover { border-color: var(--accent); }
+.grid li:has(.pick) { position: relative; } .grid .pick { display: none; position: absolute; top: .35rem; left: .35rem; width: 1.3rem; height: 1.3rem; z-index: 1; margin: 0; }
+main:has(details.bulk[open]) .grid .pick { display: block; } main:has(details.bulk[open]) .grid li:has(.pick:checked) > a:first-of-type { border-color: var(--accent); }
+.grid li > a:first-of-type { display: grid; place-items: center; aspect-ratio: 1; background: var(--well); border: 2px solid transparent; overflow: hidden; }
+.grid li > a:first-of-type:hover { border-color: var(--accent); }
 .grid img { max-width: 100%; max-height: 100%; display: block; }
 .grid a.rated-questionable { border-bottom-color: var(--meta); } .grid a.rated-explicit { border-bottom-color: var(--danger); }
 .grid .in { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--faint); text-decoration: none; }
@@ -125,6 +127,9 @@ button.small { padding: .15rem .55rem; font-size: .9rem; }
 .suggestions { position: absolute; z-index: 6; background: var(--sheet); border: 1px solid var(--faint); border-radius: 4px; min-width: 15rem; max-width: 90vw; }
 .suggestions li { padding: .35rem .7rem; cursor: pointer; display: flex; justify-content: space-between; gap: 1rem; } .suggestions li[aria-selected=true] { background: var(--well); }
 .holder { position: relative; display: block; }
+.counter { display: flex; justify-content: center; align-items: flex-end; gap: .25rem; margin: 0 0 1rem; }
+.counter img { display: block; max-height: 150px; width: auto; image-rendering: auto; }
+.counter span { display: grid; place-items: center; min-width: 2.2rem; height: 3rem; padding: 0 .3rem; background: var(--sheet); border: 2px solid var(--ink); border-radius: 3px; font: 700 1.9rem/1 ui-monospace, "Cascadia Mono", Consolas, monospace; box-shadow: 0 2px 0 var(--rule); }
 .scroll { overflow-x: auto; } table { border-collapse: collapse; } th, td { text-align: left; vertical-align: top; padding: .4rem .9rem .4rem 0; border-bottom: 1px solid var(--rule); }
 
 @media (max-width: 760px) {
