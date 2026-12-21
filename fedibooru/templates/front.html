@@ -1,13 +1,18 @@
 {% extends "base.html" %}{% from "macros.html" import grid, booru_list %}
+{% block main %} class="sided home"{% endblock %}
 {% block content %}
 {% if not user %}<section class="welcome">
   <h1>Find pictures by what's in them</h1>
   <p>Every picture here is tagged, so you can search for just what you like, or look through the newest below. With an account you can keep favourites, add pictures, and start a board of your own.</p>
   <p><a class="button" href="/posts">See every picture</a>{% if settings.open_signups %} <a class="button plain" href="/register">Sign up</a>{% endif %} <a href="/about#how">How this works</a></p>
 </section>{% endif %}
+{#- The boorus come first: at the side on a wide screen, above the pictures on a phone. -#}
+<aside class="home-boorus">
 {% if followed %}<h2>You follow</h2>{{ booru_list(followed) }}{% endif %}
-<h2>Newest pictures</h2>
-{% if posts %}{{ grid(posts, show_booru=true) }}<p><a href="/posts">All posts</a></p>{% else %}<p class="empty">No pictures yet. {% if here_boorus %}Open a booru and add the first one.{% else %}<a href="/new-booru">Start the first booru.</a>{% endif %}</p>{% endif %}
 {% if here_boorus %}<h2>Boorus here</h2>{{ booru_list(here_boorus) }}{% endif %}
 <p><a class="button" href="/new-booru">Start a booru</a> <a href="/boorus">Find others</a></p>
+</aside>
+<section class="newest"><h2>Newest pictures</h2>
+{% if posts %}{{ grid(posts, show_booru=true) }}<p><a href="/posts">All posts</a></p>{% else %}<p class="empty">No pictures yet. {% if here_boorus %}Open a booru and add the first one.{% else %}<a href="/new-booru">Start the first booru.</a>{% endif %}</p>{% endif %}
+</section>
 {% endblock %}

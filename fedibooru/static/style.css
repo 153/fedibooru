@@ -332,3 +332,9 @@ footer.site .theme-look[open] { flex-basis: 100%; } footer.site .theme-look[open
 }
 .steps > a.button { background: none; color: var(--accent); }
 @media (max-width: 760px) { header.site nav > a.phone-only { display: flex !important; } }
+
+/* The server's front page: the boorus at the side, the newest pictures beside them; on a phone, the boorus first. */
+main.home { grid-template-columns: 19rem minmax(0, 1fr); } main.home > .welcome { grid-column: 1 / -1; }
+main.home > aside > h2:first-child, main.home > .newest > h2:first-child { margin-top: 0; }
+main.home .home-boorus .boorus { grid-template-columns: 1fr; gap: .85rem; }
+@media (max-width: 760px) { main.home > .welcome { order: -2; } main.home > aside.home-boorus { order: -1; } }
