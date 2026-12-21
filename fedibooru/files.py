@@ -93,11 +93,11 @@ def _strip_webp(data: bytes) -> bytes:
     return b"RIFF" + (len(out) + 4).to_bytes(4, "little") + b"WEBP" + bytes(out)
 
 
-def read(data: bytes) -> Picture:
-    """Check a picture and take out what it says about where and how it was made."""
+def read(data: bytes, most: int | None = None) -> Picture:
+    """Check a picture and take out what it says about where and how it was made. `most`: bytes, if not the usual limit."""
     if not data:
         raise ServiceError("Choose a picture first.")
-    if len(data) > settings.upload_max_bytes:
+    if len(data) > (most or settings.upload_max_bytes):
         raise ServiceError(f"That picture is too big. The most is {settings.upload_max_mb} MB.", 413)
     img = _open(data)
     kind = img.format

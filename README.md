@@ -4,8 +4,8 @@ A server for boorus, picture boards where everything is found by its tags, that 
 start one. People on other Fedibooru servers can follow it, upload to it, tag and comment with the account they already
 have. People on Mastodon should be able to follow it and reply, but that hasn't been tried with a real Mastodon server.
 
-It's new, and hasn't run on a public server yet. [DESIGN.md](DESIGN.md) says what's planned, and
-[PROTOCOL.md](PROTOCOL.md) how servers talk to each other.
+It's new, and hasn't run on a public server yet. The flagship will be at [fedibooru.net](https://fedibooru.net).
+[DESIGN.md](DESIGN.md) says what's planned, and [PROTOCOL.md](PROTOCOL.md) how servers talk to each other.
 
 ## Try it
 
@@ -32,6 +32,25 @@ You'll be hosting pictures from strangers. Look up your duties first: takedown n
 material differ by country. Only posts rated safe are allowed until you raise `max_rating`.
 
 Commands: `python -m fedibooru make-admin NAME` and `python -m fedibooru reset-password NAME`.
+
+## Move from Shimmie2
+
+1. Copy [tools/shimmie-export.php](tools/shimmie-export.php) into your old Shimmie's main folder and run it there. It only
+   reads, and makes one file, `shimmie.tar`. Its first lines say how, also for hosts where you can't run commands.
+2. On the Fedibooru website, start the booru that the posts should go to.
+3. Put `shimmie.tar` on the Fedibooru server, and see what would happen:
+
+   ```
+   python -m fedibooru import-shimmie shimmie.tar BOORU --as YOURNAME --check
+   ```
+
+   Run it again without `--check` to do it. The site can stay open meanwhile.
+
+Pictures, tags and their types, ratings, sources, titles and dates come along. Posts keep their numbers if the booru is
+new. `--user OLD=NEW` gives someone's posts and comments to their account here, and can be repeated. Other posts go to
+you, with the old name in their history. Posts without a rating are skipped unless you add, say, `--unrated safe`.
+
+Accounts, favourites, pools, aliases, videos and Flash aren't imported, so keep a backup of your Shimmie.
 
 ## Change it
 

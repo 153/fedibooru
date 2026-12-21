@@ -1,7 +1,7 @@
 # Fedibooru design
 
 Status: 2026-12-21. Stage 1 (section 8) is built, with the differences listed in section 10. It hasn't run on a public
-server, and hasn't met a real Mastodon yet.
+server, and hasn't met a real Mastodon yet. The flagship server will be [fedibooru.net](https://fedibooru.net). (Decided)
 
 Fedibooru is an image board server of the "booru" kind, where pictures are found by their tags. It federates over
 ActivityPub, as [Fedibbs](https://fedibbs.net) does for forums and [Fediwiki](https://fediwiki.net) for wikis. A server
@@ -170,9 +170,8 @@ picture that is held and approved, changes its tags, comments, and sees it remov
 ## 9. Open questions
 
 1. Will the flagship server allow more than safe pictures? It decides the host, the law that applies and the workload.
-2. What is the flagship's domain? Protocol names are tied to it, so it has to be settled before servers federate.
-3. Should people on Mastodon be able to upload by mentioning a booru? Easy to abuse, so not for now.
-4. How large may a file be? Proposed: 10 MB a picture.
+2. Should people on Mastodon be able to upload by mentioning a booru? Easy to abuse, so not for now.
+3. How large may a file be? Proposed: 10 MB a picture.
 
 ## 10. What stage 1 does differently
 
