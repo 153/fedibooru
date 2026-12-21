@@ -50,7 +50,7 @@ Pictures, tags and their types, ratings, sources, titles and dates come along. P
 new. `--user OLD=NEW` gives someone's posts and comments to their account here, and can be repeated. Other posts go to
 you, with the old name in their history. Posts without a rating are skipped unless you add, say, `--unrated safe`.
 
-Accounts, favourites, pools, aliases, videos and Flash aren't imported, so keep a backup of your Shimmie.
+Accounts, favourites, pools, aliases, Flash and videos other than MP4 and WebM aren't imported, so keep a backup of your Shimmie.
 
 ## Change it
 

@@ -84,7 +84,7 @@ def create_app() -> FastAPI:
             "X-Content-Type-Options": "nosniff",
             "X-Frame-Options": "DENY",
             "Referrer-Policy": "same-origin",
-            "Content-Security-Policy": "default-src 'none'; img-src * data: blob:; style-src 'self'; script-src 'self'; "
+            "Content-Security-Policy": "default-src 'none'; img-src * data: blob:; media-src * blob:; style-src 'self'; script-src 'self'; "
                                        "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
         }.items():
             response.headers.setdefault(name, value)

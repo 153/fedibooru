@@ -43,7 +43,7 @@ ACTOR_REFRESH = timedelta(days=1)
 REFRESH = timedelta(minutes=10)              # for boorus nobody here follows
 FOLLOWED_REFRESH = timedelta(days=1)         # those we follow tell us about changes
 USER_TYPES = {"Person", "Service", "Application", "Organization"}
-EXTENSIONS = {media: ext for media, ext in files.TYPES.values()}
+EXTENSIONS = {media: ext for media, ext in files.ALL_TYPES.values()}
 
 
 class FetchError(Exception):

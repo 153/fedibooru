@@ -171,6 +171,11 @@ class Post(Base):
         return f"/thumb/{self.id}"
 
     @property
+    def kind(self) -> str:
+        """picture, video or sound"""
+        return {"video": "video", "audio": "sound"}.get(self.media_type.split("/")[0], "picture")
+
+    @property
     def thumb_key(self) -> str:
         """The thumbnail's name on disk. Another server's word for what a picture is can't name one of ours."""
         return self.sha256 if self.booru.local else hashlib.sha256(self.ap_id.encode()).hexdigest()

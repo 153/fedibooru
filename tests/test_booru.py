@@ -484,3 +484,48 @@ def test_server_rating(admin, ann):
             db.query(booru_rules.KeyValue).filter_by(key="max_rating").delete()
             db.commit()
         settings.max_rating = start
+
+
+@pytest.mark.skipif(not files.ffmpeg(), reason="needs ffmpeg")
+def test_sound_and_video(ann, tmp_path, monkeypatch):
+    import subprocess
+    def make(name, *args):
+        out = tmp_path / name
+        subprocess.run([files.ffmpeg(), "-v", "error", "-y", *args, str(out)], check=True, timeout=120)
+        return out.read_bytes()
+    mp4 = make("a.mp4", "-f", "lavfi", "-i", "testsrc=size=64x48:duration=2:rate=10", "-metadata", "location=+40.6892-074.0445/",
+               "-metadata", "title=at home", "-c:v", "libx264", "-pix_fmt", "yuv420p")
+    webm = make("b.webm", "-f", "lavfi", "-i", "testsrc=size=80x60:duration=1:rate=10", "-metadata", "title=secret place",
+                "-c:v", "libvpx-vp9")
+    mp3 = make("c.mp3", "-f", "lavfi", "-i", "sine=duration=1", "-c:a", "libmp3lame")
+    assert b"loci" in mp4 and b"at home" in mp4 and b"secret place" in webm
+    b = ann.booru()
+    for data, name, kind in ((mp4, "a.mp4", "video/mp4"), (webm, "b.webm", "video/webm"), (mp3, "c.mp3", "audio/mpeg")):
+        r = ann.post(f"/b/{b}/upload", tags="clip", rating="safe", files={"picture": (name, data, kind)})
+        assert r.status_code == 303, r.text[-500:]
+    with SessionLocal() as db:
+        got = {p.ext: p for p in db.scalars(select(Post).join(Booru).where(Booru.name == b))}
+    assert (got["mp4"].width, got["mp4"].height, got["webm"].width, got["mp3"].width) == (64, 48, 80, 0)
+    stored = {ext: files.path(p.sha256, ext).read_bytes() for ext, p in got.items()}
+    assert b"loci" not in stored["mp4"] and b"at home" not in stored["mp4"] and b"secret place" not in stored["webm"]
+    probe = subprocess.run([files.ffmpeg(), "-v", "error", "-i", str(files.path(got["mp4"].sha256, "mp4")), "-f", "null", "-"],
+                           capture_output=True, timeout=60)
+    assert probe.returncode == 0 and not probe.stderr                     # it still plays, every frame
+    mp3_tile = files.thumb_path(got["mp3"].sha256).read_bytes()
+    assert mp3_tile == files._tile("mp3") and files.thumb_path(got["mp4"].sha256).read_bytes() != files._tile("video")
+    page = ann.get(f"/b/{b}/{got['mp4'].number}")
+    assert "<video src=" in page and "64 × 48" in page
+    page = ann.get(f"/b/{b}/{got['mp3'].number}")
+    assert "<audio src=" in page and "× 0" not in page
+    assert 'class="rated-safe video"' in ann.get(f"/b/{b}")
+    r = ann.c.get(f"/file/{got['webm'].sha256}.webm")
+    assert r.headers["content-type"] == "video/webm" and r.headers["x-content-type-options"] == "nosniff"
+    assert "media-src" in r.headers["content-security-policy"] or "media-src" in ann.c.get("/").headers["content-security-policy"]
+    junk = b"\x00\x00\x00\x18ftypisom" + bytes(500)
+    assert "be played" in ann.upload(b, data=junk, status=400)
+    other = make("d.mp4", "-f", "lavfi", "-i", "testsrc=size=32x32:duration=1:rate=10", "-c:v", "libx264", "-pix_fmt", "yuv420p")
+    monkeypatch.setattr(files.shutil, "which", lambda name: None)    # a server without ffmpeg
+    ann.upload(b, data=other)
+    with SessionLocal() as db:
+        last = db.scalar(select(Post).join(Booru).where(Booru.name == b).order_by(Post.id.desc()))
+        assert last.ext == "mp4" and files.thumb_path(last.sha256).read_bytes() == files._tile("video")

@@ -14,8 +14,9 @@
  *
  * 3. Delete this file from the server.
  *
- * What's packed: pictures (JPEG, PNG, GIF, WebP), tags, ratings, sources, titles, dates, comments, and the names of
- * those who posted them. What isn't: passwords, email and IP addresses, videos and Flash, and posts that were in the
+ * What's packed: pictures (JPEG, PNG, GIF, WebP), sound (MP3) and video (MP4, WebM), tags, ratings, sources, titles,
+ * dates, comments, and the names of those who posted them. What isn't: passwords, email and IP addresses, other kinds
+ * of video, Flash, and posts that were in the
  * trash, private or not approved.
  */
 
@@ -279,7 +280,7 @@ foreach (rows('SELECT id, name FROM users') as $row) {
 put_json('shimmie.json', array('format' => 'fedibooru-shimmie-export', 'version' => 1,
     'title' => $title ? text($title[0]['value']) : '', 'posts' => $total));
 
-$kinds = array('jpg' => 1, 'jpeg' => 1, 'png' => 1, 'gif' => 1, 'webp' => 1);
+$kinds = array('jpg' => 1, 'jpeg' => 1, 'png' => 1, 'gif' => 1, 'webp' => 1, 'mp3' => 1, 'mp4' => 1, 'm4v' => 1, 'webm' => 1);
 $left = array('hidden' => 0, 'missing' => 0, 'other' => array());
 $done = $last = $seen = 0;
 try {

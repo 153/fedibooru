@@ -56,6 +56,9 @@ A `Group` with these besides the usual properties:
 }
 ```
 
+The attachment's `type` is `Video` for `video/mp4` and `video/webm`, and `Audio` for `audio/mpeg`, which has no width or
+height. A post's `mediaType` is one of those or `image/jpeg`, `image/png`, `image/gif` or `image/webp`.
+
 Tags are lowercase with `_` for spaces. `tagType` is `general`, `artist`, `character`, `series` or `meta`. `content`,
 `tag` and `attachment` are for other software; boorus read the rest. Copies keep the details and the thumbnail. The
 full picture stays on the home server, and `sha256` is the hash of it.

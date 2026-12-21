@@ -96,6 +96,25 @@ function uploader(form) {
   const input = form.querySelector("input[type=file]"), list = form.querySelector(".chosen"), drop = form.querySelector(".drop");
   const button = form.querySelector("button:not([type])"), progress = form.querySelector("[data-progress]");
   const most = Number(form.dataset.most), kinds = input.accept.split(",");
+  const usable = (file) => kinds.includes(file.type) || /\.(mp3|mp4|webm)$/i.test(file.name);
+  // What shows a chosen file: the picture, the start of the video, or a music note for sound.
+  function preview(file) {
+    if (/^video\/|\.(mp4|webm)$/i.test(file.type || file.name)) {
+      const video = document.createElement("video");
+      Object.assign(video, { muted: true, preload: "metadata", src: URL.createObjectURL(file) });
+      return video;
+    }
+    if (/^audio\/|\.mp3$/i.test(file.type || file.name)) {
+      const tile = document.createElement("span");
+      tile.className = "sound-tile";
+      tile.textContent = "♪ MP3";
+      return tile;
+    }
+    const img = document.createElement("img");
+    img.alt = "";
+    if (usable(file)) img.src = URL.createObjectURL(file);
+    return img;
+  }
   let chosen = [], finished = [], busy = false;
   input.required = false;
 
@@ -110,7 +129,7 @@ function uploader(form) {
     button.textContent = ready > 1 ? `Upload ${ready} pictures` : "Upload";
   }
   function forget(entry) {
-    if (entry.img.src) URL.revokeObjectURL(entry.img.src);
+    if (entry.img.src) URL.revokeObjectURL(entry.img.src);   // a picture's or a video's
     entry.item.remove();
     chosen = chosen.filter((c) => c !== entry);
     finished = finished.filter((c) => c !== entry);
@@ -120,12 +139,10 @@ function uploader(form) {
     finished.forEach(forget);
     for (const file of files) {
       if (chosen.some((c) => c.file.name === file.name && c.file.size === file.size && c.file.lastModified === file.lastModified)) continue;
-      const item = document.createElement("li"), img = document.createElement("img"), about = document.createElement("div");
+      const item = document.createElement("li"), img = preview(file), about = document.createElement("div");
       const name = document.createElement("span"), status = document.createElement("span"), more = document.createElement("input");
       const remove = document.createElement("button");
       const entry = { file, item, img, more, status, remove, bad: false };
-      img.alt = "";
-      if (kinds.includes(file.type)) img.src = URL.createObjectURL(file);
       name.className = "name";
       name.textContent = `${file.name} · ${size(file.size)}`;
       status.className = "state";
@@ -140,8 +157,8 @@ function uploader(form) {
       list.append(item);
       suggestTags(more);
       chosen.push(entry);
-      entry.bad = !kinds.includes(file.type) || file.size > most;
-      if (!kinds.includes(file.type)) say(entry, "This isn't a JPEG, PNG, GIF or WebP picture.", true);
+      entry.bad = !usable(file) || file.size > most;
+      if (!usable(file)) say(entry, "This isn't a picture, MP3, MP4 or WebM file.", true);
       else if (file.size > most) say(entry, `This is bigger than ${size(most)}.`, true);
     }
     show();

@@ -48,8 +48,11 @@ paths come first. Subdomains could be an option later, without changing anyone's
 
 **Posts**
 
-- JPEG, PNG, GIF and WebP at first. MP4 and WebM come later, since they need ffmpeg.
-- Location and camera details are removed from still pictures on upload.
+- JPEG, PNG, GIF and WebP pictures, MP3 sound, and MP4 and WebM video. With ffmpeg installed, a video's thumbnail is a
+  frame from it and files that can't be played are refused; without it, videos get a plain tile. Sound always gets a
+  music-note tile.
+- Location and camera details are removed on upload: from pictures, and from the parts of MP4 and WebM files where phones
+  put them.
 - The same file can't be added twice to one booru. Near-duplicates are pointed out, not refused.
 - Each has tags, a rating, a source address, an optional description, a score, favourites and comments.
 - Files are kept on disk under their SHA-256, so two boorus on one server can share a file. Details are in the database.

@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% from "macros.html" import token, ratings %}
 {% block title %}Upload to {{ booru.title }}{% endblock %}
 {% block main %} class="narrow"{% endblock %}
-{% block content %}<h1>Add pictures to {{ booru.title }}</h1>
+{% block content %}<h1>Add to {{ booru.title }}</h1>
 {% if problem %}<p class="flash bad" role="alert">{{ problem }} Choose the picture again before you resend.</p>{% endif %}
 {% if results %}<ul class="results" role="status">{% for name, path, note in results %}
   <li>{% if path %}<a href="{{ path }}">{{ name }}</a> is added.{% if note %} {{ note }}{% endif %}{% else %}<span class="bad">{{ name }}: {{ note }}</span>{% endif %}</li>{% endfor %}
@@ -10,8 +10,8 @@
 {% if not booru.local %}<p>This booru is on {{ booru.domain }}. Your pictures are sent there, and its moderators decide.</p>{% endif %}
 <form method="post" enctype="multipart/form-data" class="stack" data-upload data-most="{{ settings.upload_max_bytes }}" data-booru="{{ booru.handle }}">{{ token(csrf) }}
   <div class="drop">
-    <label>Pictures <input type="file" name="picture" accept="image/jpeg,image/png,image/gif,image/webp" multiple required>
-      <span class="hint">JPEG, PNG, GIF or WebP, up to {{ settings.upload_max_mb }} MB each. Choose several at once, or drop them here. Location and camera details are removed.</span></label>
+    <label>Files <input type="file" name="picture" accept="image/jpeg,image/png,image/gif,image/webp,audio/mpeg,video/mp4,video/webm,.mp3,.mp4,.webm" multiple required>
+      <span class="hint">Pictures (JPEG, PNG, GIF or WebP), sound (MP3) or video (MP4 or WebM), up to {{ settings.upload_max_mb }} MB each. Choose several at once, or drop them here. Location and camera details are removed.</span></label>
     <ul class="chosen" hidden></ul>
   </div>
   <label>Tags <textarea name="tags" rows="4" data-tags="list" data-booru="{{ booru.handle }}" autocapitalize="off" spellcheck="false">{{ form.tags if form }}</textarea>

@@ -86,7 +86,7 @@ def post_object(db: Session, post: Post) -> dict:
         "to": [PUBLIC], "cc": [booru.ap_id, booru.followers_url], "url": post.ap_id, "content": about, "mediaType": "text/html",
         "published": iso(post.published_at), "updated": iso(post.updated_at) if post.updated_at > post.published_at else None,
         "sensitive": post.rating != "safe", "commentsEnabled": booru.comment_policy == "anyone",
-        "attachment": [{"type": "Image", "mediaType": post.media_type, "url": f"{urls.base()}{post.file_src}",
+        "attachment": [{"type": {"video": "Video", "sound": "Audio"}.get(post.kind, "Image"), "mediaType": post.media_type, "url": f"{urls.base()}{post.file_src}",
                         "name": "Tags: " + ", ".join(t.name.replace("_", " ") for t in found[:40]),
                         "width": post.width, "height": post.height}],
         "tag": hashtags,

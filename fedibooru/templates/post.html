@@ -11,7 +11,7 @@
     <dt>By</dt><dd>{{ person(post.uploader) }}, {{ when(post.published_at) }}</dd>
     <dt>Rating</dt><dd>{{ post.rating|capitalize }}</dd>
     <dt>Favourites</dt><dd>{{ post.score }}</dd>
-    <dt>Size</dt><dd>{{ post.width }} × {{ post.height }}, {{ post.size|size }} {{ post.ext|upper }}</dd>
+    <dt>Size</dt><dd>{% if post.width %}{{ post.width }} × {{ post.height }}, {% endif %}{{ post.size|size }} {{ post.ext|upper }}</dd>
     <dt>Source</dt><dd>{% if post.source %}<a href="{{ post.source }}" rel="nofollow ugc noopener">{{ post.source|replace('https://', '')|replace('http://', '')|truncate(40) }}</a>{% else %}Not given{% endif %}</dd>
     {% if not booru.local %}<dt>From</dt><dd><a href="{{ post.ap_id }}">{{ booru.domain }}</a></dd>{% endif %}
   </dl>
@@ -24,7 +24,9 @@
     {% if newer %}<a rel="prev" href="{{ link_to(newer.path, q=q) }}">Newer</a>{% else %}<span>Newer</span>{% endif %}
     <a href="{{ link_to(booru.path, q=q) }}">{{ 'Back to “' ~ q ~ '”' if q else 'All posts' }}</a>
     {% if older %}<a rel="next" href="{{ link_to(older.path, q=q) }}">Older</a>{% else %}<span>Older</span>{% endif %}</nav>{% endif %}
-  <a class="picture" href="{{ post.file_src }}"><img src="{{ post.file_src }}" width="{{ post.width }}" height="{{ post.height }}" alt="{{ alt }}"></a>
+  {% if post.kind == 'video' %}<div class="picture"><video src="{{ post.file_src }}" controls loop preload="metadata" poster="{{ post.thumb_src }}"{% if post.width %} width="{{ post.width }}" height="{{ post.height }}"{% endif %} aria-label="{{ alt }}"></video></div>
+  {% elif post.kind == 'sound' %}<div class="picture sound"><img src="{{ post.thumb_src }}" alt="" width="150" height="150"><audio src="{{ post.file_src }}" controls preload="metadata" aria-label="{{ alt }}"></audio></div>
+  {% else %}<a class="picture" href="{{ post.file_src }}"><img src="{{ post.file_src }}" width="{{ post.width }}" height="{{ post.height }}" alt="{{ alt }}"></a>{% endif %}
   <div class="actions">
     <form method="post" action="{{ post.path }}/favourite">{{ token(csrf) }}<input type="hidden" name="q" value="{{ q }}">
       {% if favourite %}<button name="action" value="remove" aria-pressed="true">In your favourites</button>{% else %}<button name="action" value="add">Add to favourites</button>{% endif %}</form>
