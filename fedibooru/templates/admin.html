@@ -2,6 +2,14 @@
 {% block title %}Admin{% endblock %}
 {% block main %} class="narrow"{% endblock %}
 {% block content %}<h1>Admin</h1><p>{{ many(total, 'account', 'accounts') }}. Pictures here take up {{ used|size }}. <a href="/reports">Reports</a></p>
+<h2 id="rating">Highest rating</h2>
+<form method="post" action="/admin/rating" class="stack">{{ token(csrf) }}
+  <fieldset class="choices"><legend>Posts on this server can be rated up to</legend>
+    {% for r, says in (('safe', 'nothing sexual or gory'), ('questionable', 'suggestive, but nothing explicit'), ('explicit', 'anything legal')) %}
+    <label><input type="radio" name="rating" value="{{ r }}"{% if r == settings.max_rating %} checked{% endif %}> {{ r|capitalize }} <span class="hint">{{ says }}</span></label>{% endfor %}
+  </fieldset>
+  <p class="hint">This goes for every booru here and for what's copied from other servers. Above safe, people must say they're adults before they see more. Check your host's rules and the law where you are first. Lowering it brings down boorus that allow more; their posts stay, but are hidden above the new limit.</p>
+  <button>Save</button></form>
 <h2>People</h2>
 <form method="post" action="/admin/person" class="inline-form">{{ token(csrf) }}<label>Name <input name="who" placeholder="name, or name@server" autocapitalize="off" required></label>
 <label>Action <select name="action"><option value="suspend">suspend</option><option value="restore">lift the suspension</option><option value="admin">make an admin</option></select></label><button>Do it</button></form>

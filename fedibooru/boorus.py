@@ -273,3 +273,38 @@ def drop_digits(db: Session, user: User, booru: Booru) -> None:
     if row := db.get(KeyValue, f"counter:{booru.id}"):
         db.delete(row)
         db.commit()
+
+
+# ---- the server's highest rating -----------------------------------------------------------------------------
+
+
+def load_server_rating(db: Session) -> None:
+    """An admin's choice, saved in the database, wins over config.toml."""
+    row = db.get(KeyValue, "max_rating")
+    if row and row.value in RATINGS:
+        settings.max_rating = row.value
+
+
+def set_server_rating(db: Session, user: User, rating: str) -> int:
+    """Change the highest rating any booru here can allow. Boorus that allowed more are brought down to it.
+    Returns how many were."""
+    if not user.is_admin:
+        raise ServiceError("Only admins can do that.", 403)
+    if rating not in RATINGS:
+        raise ServiceError("Choose safe, questionable or explicit.")
+    if rating == settings.max_rating:
+        return 0
+    lowered = 0
+    above = [r for r in RATINGS if RATINGS.index(r) > RATINGS.index(rating)]
+    for booru in db.scalars(select(Booru).where(Booru.local, Booru.max_rating.in_(above))):
+        booru.max_rating = rating
+        lowered += 1
+    row = db.get(KeyValue, "max_rating")
+    if row:
+        row.value = rating
+    else:
+        db.add(KeyValue(key="max_rating", value=rating))
+    log(db, None, user, f"set the highest rating on this server to {rating}, from {settings.max_rating}")
+    db.commit()
+    settings.max_rating = rating
+    return lowered

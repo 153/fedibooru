@@ -179,6 +179,14 @@ def admin_page(request: Request, user: User = Depends(require_admin), db: Sessio
                   used=used(db))
 
 
+@router.post("/admin/rating", dependencies=FORM)
+def admin_rating(request: Request, rating: str = Form(""), user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    lowered = boorus.set_server_rating(db, user, rating)
+    flash(request, f"Posts here can now be rated up to {rating}."
+          + (f" {lowered} {'booru that allowed more was' if lowered == 1 else 'boorus that allowed more were'} brought down to it." if lowered else ""))
+    return back_to("/admin#rating")
+
+
 @router.post("/admin/person", dependencies=FORM)
 def admin_person(request: Request, who: str = Form(""), action: str = Form(""), user: User = Depends(require_admin),
                  db: Session = Depends(get_db)):

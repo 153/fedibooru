@@ -7,7 +7,8 @@
 # captcha = true
 
 # The highest rating allowed here: "safe", "questionable" or "explicit". It goes for boorus on this server and for
-# what's copied from others. Before raising it, check your host's rules and the law where you are.
+# what's copied from others. Before raising it, check your host's rules and the law where you are. Admins can change it
+# on the admin page too; once they have, their choice wins over this.
 # max_rating = "safe"
 
 # booru_creation = "members"     # or "admins"

@@ -456,3 +456,31 @@ def test_post_counter(ann, bob, guest):
     assert guest.c.get("/counter/../../secret.gif").status_code == 404
     ann.post(f"/b/{b}/counter", page=f"/b/{b}/settings", drop="true")
     assert "<span>3</span>" in guest.get(f"/b/{b}")
+
+
+def test_server_rating(admin, ann):
+    from fedibooru import boorus as booru_rules
+    start = settings.max_rating
+    try:
+        settings.max_rating = "explicit"
+        b = ann.booru(rating="explicit")
+        ann.upload(b, rating="explicit")
+        assert ann.post("/admin/rating", page="/help", rating="safe").status_code == 403
+        assert 'value="questionable" checked' not in admin.get("/admin")
+        assert admin.post("/admin/rating", page="/admin", rating="questionable").status_code == 303
+        assert "brought down to it" in admin.get("/admin") and settings.max_rating == "questionable"
+        with SessionLocal() as db:
+            assert db.scalar(select(Booru.max_rating).where(Booru.name == b)) == "questionable"
+        assert "only takes posts rated up to" in ann.upload(b, rating="explicit", status=403)
+        assert "set the highest rating on this server to questionable" in admin.get("/log")
+        settings.max_rating = "safe"                          # as config.toml would have it after a restart
+        with SessionLocal() as db:
+            booru_rules.load_server_rating(db)
+        assert settings.max_rating == "questionable"
+        admin.post("/admin/rating", page="/admin", rating="loud")
+        assert settings.max_rating == "questionable"
+    finally:
+        with SessionLocal() as db:
+            db.query(booru_rules.KeyValue).filter_by(key="max_rating").delete()
+            db.commit()
+        settings.max_rating = start

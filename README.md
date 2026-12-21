@@ -29,7 +29,7 @@ Open http://localhost:8000 and sign up. The first account is the admin.
 **The address can't change** once other servers have seen yours.
 
 You'll be hosting pictures from strangers. Look up your duties first: takedown notices, age checks and reporting illegal
-material differ by country. Only posts rated safe are allowed until you raise `max_rating`.
+material differ by country. Only posts rated safe are allowed until an admin raises the highest rating on the admin page.
 
 Commands: `python -m fedibooru make-admin NAME` and `python -m fedibooru reset-password NAME`.
 

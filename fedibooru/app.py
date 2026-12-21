@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import __version__
+from . import __version__, boorus
 from .accounts import bot, instance_keys
 from .ap import wants_activitypub
 from .ap.routes import router as ap_router
@@ -34,6 +34,7 @@ async def lifespan(app: FastAPI):
     with SessionLocal() as db:
         instance_keys(db)
         bot(db)
+        boorus.load_server_rating(db)
     if settings.secret_is_random:
         log.warning("No secret is set in config.toml, so everyone will be logged out when the server restarts.")
     if settings.delivery:

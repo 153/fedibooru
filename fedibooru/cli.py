@@ -65,6 +65,7 @@ def _import_shimmie(args) -> None:
     from .errors import ServiceError
 
     with SessionLocal() as db:
+        boorus.load_server_rating(db)                  # as the running server has it
         def account(name: str):
             user = accounts.find_local(db, name)
             if user is None or user.deleted or user.is_bot:
