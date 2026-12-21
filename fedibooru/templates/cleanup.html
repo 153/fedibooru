@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% from "macros.html" import token, person, when, grid %}
+{% block title %}Clean up after {{ who.handle }}{% endblock %}
+{% block content %}<h1>Clean up after {{ person(who) }}</h1>
+<p class="meta">{{ 'Account made' if who.local else 'First seen here' }} {{ when(who.created_at) }}.{% if who.suspended %} <span class="mark">suspended</span>{% endif %}
+  {% if booru %}In {{ booru.title }} only. An admin can clean up across the whole server.{% else %}In every booru on this server.{% endif %}</p>
+{% if plan.empty %}<p class="empty">They've left nothing here to clean up.</p>{% endif %}
+<ul class="cleanup">
+  {% if plan.posts %}<li><strong>{{ many(plan.posts|length, 'post', 'posts') }}</strong> removed{% set waiting = plan.posts|selectattr('status', 'eq', 'held')|list|length %}{% if waiting %} ({{ 'all' if waiting == plan.posts|length else waiting }} waiting for review){% endif %}</li>{% endif %}
+  {% if plan.comments %}<li><strong>{{ many(plan.comments|length, 'comment', 'comments') }}</strong> removed</li>{% endif %}
+  {% if plan.tag_changes %}<li><strong>{{ many(plan.tag_changes|length, 'tag change', 'tag changes') }}</strong> undone, on posts that stay. Ratings they changed go back; sources and descriptions don't.</li>{% endif %}
+  {% if plan.wiki %}<li><strong>{{ many(plan.wiki|length, 'wiki page', 'wiki pages') }}</strong> put back as they were before them: {% for b, name, _ in plan.wiki[:20] %}<a href="{{ b.path }}/wiki/{{ name|urlencode }}">{{ name|words }}</a>{{ ', ' if not loop.last }}{% endfor %}</li>{% endif %}
+  {% if plan.pools %}<li><strong>{{ many(plan.pools|length, 'pool', 'pools') }}</strong> they made deleted (the posts in them stay unless they're theirs)</li>{% endif %}
+  {% if plan.votes %}<li><strong>{{ many(plan.votes, 'vote', 'votes') }}</strong> taken back</li>{% endif %}
+  {% if plan.flags %}<li><strong>{{ many(plan.flags, 'open flag', 'open flags') }}</strong> withdrawn</li>{% endif %}
+</ul>
+{% if plan.more %}<p class="flash">There's more than can be done in one go. Run it again afterwards for the rest.</p>{% endif %}
+{% if plan.posts %}<h2>Their posts</h2>{{ grid(plan.posts[:60]) }}{% if plan.posts|length > 60 %}<p class="meta">And {{ plan.posts|length - 60 }} more.</p>{% endif %}{% endif %}
+{% if plan.comments %}<h2>Their comments</h2><ul class="rows">{% for c in plan.comments[:20] %}<li><a href="{{ c.post.path }}#c{{ c.id }}">Post {{ c.post.number }}</a>: {{ c.text|truncate(120) }}</li>{% endfor %}</ul>{% endif %}
+<form method="post" class="stack">{{ token(csrf) }}
+  <label>Reason <input name="reason" maxlength="300" placeholder="Spam"> <span class="hint">Goes in the moderation log, and on the removed posts.</span></label>
+  {% if plan.posts %}<label class="check"><input type="checkbox" name="ban_files" value="true"> Ban their pictures from {{ 'this booru' if booru else 'the boorus they were in' }}, so they can't be posted again</label>{% endif %}
+  <label class="check"><input type="checkbox" name="stop_them" value="true" checked> {% if booru %}Ban them from this booru{% else %}Suspend their account{% endif %}</label>
+  <button class="danger">Clean up</button></form>
+{% endblock %}

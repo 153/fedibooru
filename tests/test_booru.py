@@ -1050,3 +1050,77 @@ def test_new_accounts(admin, ann, bob):
         assert bob.post("/settings/profile", page="/settings", display_name="Bob", bio="www.bob.example").status_code == 303
     finally:
         admin.post("/admin/settings/newcomers", page="/admin", action="reset")
+
+
+def spam_from(bob, b):
+    """What a spammer leaves in booru b: posts, a comment, tag changes, a wiki page, a pool, a vote and a flag."""
+    bob.upload(b, "spam")
+    bob.upload(b, "spam")
+    bob.post(f"/b/{b}/1/comment", text="buy now")
+    bob.post(f"/b/{b}/1/edit", tags="cat spam_link", before="cat", rating="explicit")
+    bob.post(f"/b/{b}/wiki/cat", page=f"/b/{b}/wiki/cat?edit=true", text="Spam spam")
+    bob.post(f"/b/{b}/1/pool", new="Spam pool")
+    bob.post(f"/b/{b}/1/vote", value="-1")
+    bob.post(f"/b/{b}/1/flag", page=f"/b/{b}/1/flag", reason="I want it gone")
+
+
+def test_cleanup_in_a_booru(ann, bob, guest):
+    b = ann.booru()
+    ann.upload(b, "cat")
+    ann.post(f"/b/{b}/wiki/cat", page=f"/b/{b}/wiki/cat?edit=true", text="A cat.")
+    spam_from(bob, b)
+    assert bob.get(f"/b/{b}/cleanup?who={bob.name}", status=403)
+    preview = ann.get(f"/b/{b}/cleanup?who={bob.name}")
+    for words in ("2 posts", "1 comment", "1 tag change", "1 wiki page", "1 pool", "1 vote", "1 open flag", "Ban them from this booru"):
+        assert words in preview, words
+    assert found(b, "spam") == [3, 2]                                 # nothing done yet
+    ann.post(f"/b/{b}/cleanup?who={bob.name}", page=f"/b/{b}/cleanup?who={bob.name}", reason="Spam", stop_them="true")
+    assert found(b, "") == [1] and found(b, "spam_link") == [] and found(b, "cat rating:safe") == [1]
+    post = guest.get(f"/b/{b}/1")
+    assert "buy now" not in post and "Flagged" not in post and found(b, "score:0") == [1]
+    assert "A cat." in guest.get(f"/b/{b}/wiki/cat") and "No pools yet" in guest.get(f"/b/{b}/pools")
+    assert f"cleaned up after {bob.name}" in guest.get("/log")
+    r = bob.post(f"/b/{b}/upload", tags="x", rating="safe", files={"picture": ("x.png", picture(), "image/png")})
+    assert r.status_code == 403                                       # banned here
+    assert ann.get(f"/b/{b}/cleanup?who={ann.name}", status=400)       # not oneself
+
+
+def test_cleanup_across_the_server(admin, ann, bob, guest):
+    b1, b2 = ann.booru(), ann.booru()
+    ann.upload(b1, "cat")
+    ann.upload(b2, "cat")
+    spam_from(bob, b1)
+    bob.upload(b2, "spam")
+    people = admin.get("/admin/people")
+    assert bob.name in people and f'value="{bob.name}@testserver"' in people
+    r = admin.post("/admin/people", page="/admin/people", action="cleanup", who=[f"{bob.name}@testserver"])
+    assert r.status_code == 200 and "Clean up and suspend them" in r.text and found(b1, "spam") == [3, 2]   # a preview
+    admin.post("/admin/people", page="/admin/people", action="cleanup", confirmed="true", who=[f"{bob.name}@testserver"])
+    assert found(b1, "spam") == [] and found(b2, "spam") == []
+    with SessionLocal() as db:
+        assert db.scalar(select(User).where(User.username == bob.name)).suspended
+    admin.post("/admin/people", page="/admin/people", action="restore", who=[f"{bob.name}@testserver"])
+    with SessionLocal() as db:
+        assert not db.scalar(select(User).where(User.username == bob.name)).suspended
+    assert admin.get(f"/admin/cleanup?who={admin.name}", status=400)
+    assert ann.get(f"/admin/cleanup?who={bob.name}", status=403)
+
+
+def test_bulk_review_and_flags(ann, bob, guest):
+    b = ann.booru(policy="review")
+    for t in ("one", "two", "three"):
+        bob.upload(b, t)
+    page = ann.get(f"/b/{b}/review")
+    assert 'name="post" value="1" form="bulk"' in page and "Clean up after them" in page
+    ann.post(f"/b/{b}/review", page=f"/b/{b}/review", action="approve", post=["1", "2"])
+    assert found(b, "") == [2, 1]
+    ann.post(f"/b/{b}/review", page=f"/b/{b}/review", action="remove", post=["3"], reason="Blurry")
+    assert "Nothing is waiting" in ann.get(f"/b/{b}/review")
+    assert bob.post(f"/b/{b}/review", page=f"/b/{b}/review", action="approve", post=["1"]).status_code == 403
+    for n in (1, 2):
+        guest_flag = bob.post(f"/b/{b}/{n}/flag", page=f"/b/{b}/{n}/flag", reason="Not wanted here")
+        assert guest_flag.status_code == 303
+    assert 'form="flagged"' in ann.get(f"/b/{b}/flags") and 'form="flagged"' not in guest.get(f"/b/{b}/flags")
+    ann.post(f"/b/{b}/flags", page=f"/b/{b}/flags", action="keep", post=["1"])
+    ann.post(f"/b/{b}/flags", page=f"/b/{b}/flags", action="remove", post=["2"])
+    assert found(b, "") == [1] and found(b, "status:flagged") == []

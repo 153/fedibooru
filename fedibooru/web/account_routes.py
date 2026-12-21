@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
@@ -14,7 +16,8 @@ from ..db import get_db
 from ..errors import ServiceError
 from ..models import BlockedServer, Booru, LogEntry, Proposal, Report, User
 from ..text import DOMAIN_RE
-from .deps import ACCENT_COOKIE, FORM, THEME_COOKIE, address, current_user, flash, render, require_user, safe_path, start_session
+from .deps import (ACCENT_COOKIE, FORM, THEME_COOKIE, address, current_user, flash, many, render, require_user, safe_path,
+                   start_session)
 
 router = APIRouter()
 
@@ -227,9 +230,7 @@ def require_admin(user: User = Depends(require_user)) -> User:
 @router.get("/admin")
 def admin_page(request: Request, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     from ..posts import used
-    people = db.scalars(select(User).where(User.local, User.is_bot.is_(False), User.deleted.is_(False))
-                        .order_by(User.id.desc()).limit(100)).all()
-    return render(request, "admin.html", user, people=people, blocked=db.scalars(select(BlockedServer).order_by(BlockedServer.domain)).all(),
+    return render(request, "admin.html", user, blocked=db.scalars(select(BlockedServer).order_by(BlockedServer.domain)).all(),
                   total=db.scalar(select(func.count()).select_from(User).where(User.local, User.is_bot.is_(False), User.deleted.is_(False))),
                   used=used(db), forbidden=sorted(tags.forbidden()), sections=sitesettings.SECTIONS, saved=sitesettings.saved(db),
                   missing=[t for t in tags.DEFAULT_FORBIDDEN if t not in tags.forbidden()])
@@ -247,6 +248,76 @@ async def admin_settings(request: Request, section: str, user: User = Depends(re
         return "Saved." if changed else "Nothing changed."
     flash(request, await run_in_threadpool(work))
     return back_to(f"/admin#{section}")
+
+
+@router.get("/admin/cleanup")
+def admin_cleanup_page(request: Request, who: str = "", user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    from .. import cleanup
+    person = _person(db, who)
+    return render(request, "cleanup.html", user, who=person, booru=None, plan=cleanup.plan(db, user, person, None))
+
+
+@router.post("/admin/cleanup", dependencies=FORM)
+def admin_cleanup(request: Request, who: str = "", reason: str = Form(""), ban_files: bool = Form(False),
+                  stop_them: bool = Form(False), user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    from .. import cleanup
+    person = _person(db, who)
+    done = cleanup.carry_out(db, user, person, None, reason, ban_files, stop_them)
+    flash(request, f"Cleaned up after {person.handle}." + (" There's more: run it again." if done.more else ""))
+    return back_to("/admin/people")
+
+
+@router.get("/admin/people")
+def admin_people(request: Request, where: str = "here", user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """The newest accounts, with how much each has posted here: a wave of spam stands out."""
+    from ..models import Comment, Post
+    here = where != "elsewhere"
+    people = db.scalars(select(User).where(User.local.is_(here), User.is_bot.is_(False), User.deleted.is_(False))
+                        .order_by(User.id.desc()).limit(200)).all()
+    ids = [p.id for p in people]
+    local = select(Booru.id).where(Booru.local)
+    uploads = dict(db.execute(select(Post.uploader_id, func.count()).where(Post.uploader_id.in_(ids), Post.booru_id.in_(local),
+                                                                         Post.status != "removed").group_by(Post.uploader_id)).all())
+    held = dict(db.execute(select(Post.uploader_id, func.count()).where(Post.uploader_id.in_(ids), Post.status == "held")
+                           .group_by(Post.uploader_id)).all())
+    talk = dict(db.execute(select(Comment.author_id, func.count()).join(Post, Comment.post_id == Post.id).where(
+        Comment.author_id.in_(ids), Post.booru_id.in_(local), Comment.status.in_(("shown", "held"))).group_by(Comment.author_id)).all())
+    return render(request, "people.html", user, people=people, here=here, uploads=uploads, held=held, talk=talk)
+
+
+@router.post("/admin/people", dependencies=FORM)
+def admin_people_act(request: Request, action: str = Form(""), who: list[str] = Form([]), reason: str = Form(""),
+                     confirmed: bool = Form(False), user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    from .. import cleanup
+    people = [p for p in (accounts.find_handle(db, w) for w in dict.fromkeys(who[:200])) if p is not None and not p.deleted]
+    if not people:
+        flash(request, "Nobody was ticked.")
+        return back_to("/admin/people")
+    if action in ("suspend", "restore"):
+        done = 0
+        for person in people:
+            if person.id != user.id and not (person.local and person.is_admin) and person.suspended != (action == "suspend"):
+                accounts.suspend(db, user, person, action == "suspend")
+                done += 1
+        flash(request, f"{'Suspended' if action == 'suspend' else 'Lifted the suspension of'} {many(done, 'account', 'accounts')}.")
+        return back_to("/admin/people")
+    if action != "cleanup":
+        raise ServiceError("Choose what to do.")
+    people = [p for p in people if p.id != user.id and not (p.local and p.is_admin)]
+    if not confirmed:                                  # show what would go, all together, first
+        plans = [cleanup.plan(db, user, p, None) for p in people]
+        return render(request, "cleanup_many.html", user, plans=plans)
+    for person in people:
+        cleanup.carry_out(db, user, person, None, reason, stop_them=True)
+    flash(request, f"Cleaned up after {many(len(people), 'account', 'accounts')}, and suspended them.")
+    return back_to("/admin/people")
+
+
+def _person(db: Session, who: str) -> User:
+    person = accounts.find_handle(db, who) if who else None
+    if person is None or person.deleted:
+        raise ServiceError("This server doesn't know anyone by that name.", 404)
+    return person
 
 
 @router.post("/admin/rating", dependencies=FORM)
@@ -273,6 +344,8 @@ def admin_person(request: Request, who: str = Form(""), action: str = Form(""), 
     person = accounts.find_handle(db, who)
     if person is None or person.deleted:
         raise ServiceError("This server doesn't know anyone by that name.", 404)
+    if action == "cleanup":
+        return back_to(f"/admin/cleanup?who={quote(person.username + '@' + person.domain)}")
     if action in ("suspend", "restore"):
         accounts.suspend(db, user, person, action == "suspend")
     elif action == "admin" and person.local:

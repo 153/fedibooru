@@ -20,7 +20,7 @@ from ..config import settings
 from ..db import get_db
 from ..errors import ServiceError
 from ..models import Booru, Comment, LogEntry, Post, Proposal, Tag, TagAlias, TagChange, User
-from .deps import FORM, address, current_user, flash, link_to, render, require_user, safe_path
+from .deps import FORM, address, current_user, flash, link_to, many, render, require_user, safe_path
 
 log = logging.getLogger("fedibooru")
 router = APIRouter()
@@ -642,6 +642,33 @@ def booru_switches(request: Request, handle: str, uploads_paused: bool = Form(Fa
     return go(f"{booru.path}/settings#emergency")
 
 
+@router.get("/b/{handle}/cleanup")
+def booru_cleanup_page(request: Request, handle: str, who: str = "", user: User = Depends(require_user), db: Session = Depends(get_db)):
+    from .. import cleanup
+    booru = moderated(request, db, user, handle)
+    person = _someone(db, who)
+    return render(request, "cleanup.html", user, who=person, booru=booru, plan=cleanup.plan(db, user, person, booru))
+
+
+@router.post("/b/{handle}/cleanup", dependencies=FORM)
+def booru_cleanup(request: Request, handle: str, who: str = "", reason: str = Form(""), ban_files: bool = Form(False),
+                  stop_them: bool = Form(False), user: User = Depends(require_user), db: Session = Depends(get_db)):
+    from .. import cleanup
+    booru = moderated(request, db, user, handle)
+    person = _someone(db, who)
+    done = cleanup.carry_out(db, user, person, booru, reason, ban_files, stop_them)
+    flash(request, f"Cleaned up after {person.handle}." + (" There's more: run it again." if done.more else ""))
+    return go(f"{booru.path}/review")
+
+
+def _someone(db: Session, who: str) -> User:
+    from .. import accounts
+    person = accounts.find_handle(db, who) if who else None
+    if person is None or person.deleted:
+        raise ServiceError("This server doesn't know anyone by that name.", 404)
+    return person
+
+
 @router.post("/b/{handle}/role", dependencies=FORM)
 def set_role(request: Request, handle: str, who: str = Form(""), role: str = Form(""), user: User = Depends(require_user),
              db: Session = Depends(get_db)):
@@ -666,9 +693,41 @@ def delete_booru(request: Request, handle: str, confirm: str = Form(""), user: U
 @router.get("/b/{handle}/review")
 def review_page(request: Request, handle: str, user: User = Depends(require_user), db: Session = Depends(get_db)):
     booru = moderated(request, db, user, handle)
-    held = posts.waiting(db, booru)
+    held, talk = posts.waiting(db, booru), comments.waiting(db, booru)
+    counts: dict[int, list] = {}
+    for who in [p.uploader for p in held] + [c.author for c in talk]:
+        if who is not None:
+            counts.setdefault(who.id, [who, 0])[1] += 1
     return render(request, "review.html", user, booru=booru, posts=held, tags_of={p.id: tags.of(db, p) for p in held},
-                  comments=comments.waiting(db, booru), flagged=len(flags.waiting(db, [booru.id])))
+                  comments=talk, flagged=len(flags.waiting(db, [booru.id])),
+                  senders=sorted((tuple(v) for v in counts.values()), key=lambda v: -v[1]))
+
+
+@router.post("/b/{handle}/review", dependencies=FORM)
+def review_bulk(request: Request, handle: str, action: str = Form(""), reason: str = Form(""), post: list[int] = Form([]),
+                comment: list[int] = Form([]), user: User = Depends(require_user), db: Session = Depends(get_db)):
+    """Approve or turn down several at once."""
+    booru = moderated(request, db, user, handle)
+    if action not in ("approve", "remove"):
+        raise ServiceError("Approve or turn down?")
+    done = 0
+    for number in post[:500]:
+        found = posts.get(db, booru, number)
+        if found is None or found.status != "held":
+            continue
+        posts.approve(db, user, found) if action == "approve" else posts.remove(db, user, found, reason, quiet=True)
+        done += 1
+    for comment_id in comment[:500]:
+        found = db.get(Comment, comment_id)
+        if found is None or found.status != "held" or found.post.booru_id != booru.id:
+            continue
+        comments.approve(db, user, found) if action == "approve" else comments.remove(db, user, found, quiet=True)
+        done += 1
+    if action == "remove" and done:
+        boorus.log(db, booru, user, f"turned down {done} waiting" + (f": {reason.strip()[:300]}" if reason.strip() else ""))
+        db.commit()
+    flash(request, f"{'Approved' if action == 'approve' else 'Turned down'} {done}." if done else "Nothing was ticked.")
+    return go(f"{booru.path}/review")
 
 
 # ---- a post ----------------------------------------------------------------------------------------------------
@@ -766,6 +825,20 @@ def flag_list(request: Request, handle: str, closed: bool = False, user: User | 
     rows = flags.of_booru(db, booru, shown_open=not closed)
     seen = search.seen_by(user)
     return render(request, "flags.html", user, booru=booru, rows=rows, closed=closed, seen=seen)
+
+
+@router.post("/b/{handle}/flags", dependencies=FORM)
+def flags_bulk(request: Request, handle: str, action: str = Form(""), note: str = Form(""), post: list[int] = Form([]),
+               user: User = Depends(require_user), db: Session = Depends(get_db)):
+    booru = moderated(request, db, user, handle)
+    done = 0
+    for number in dict.fromkeys(post[:500]):
+        found = posts.get(db, booru, number)
+        if found is not None and found.status == "live" and flags.open_on(db, found):
+            flags.resolve(db, user, found, keep=action != "remove", note=note)
+            done += 1
+    flash(request, f"{'Removed' if action == 'remove' else 'Kept'} {many(done, 'post', 'posts')}." if done else "Nothing was ticked.")
+    return go(f"{booru.path}/flags")
 
 
 @router.post("/b/{handle}/{number:int}/comment", dependencies=FORM)

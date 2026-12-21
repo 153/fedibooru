@@ -228,3 +228,9 @@ input.short, .stack label > input.short { width: 8rem; max-width: 100%; }
 .contents { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: 0 0 1rem; }
 .site-notice { margin: 0; padding: .55rem 1rem; text-align: center; background: var(--note); border-bottom: 1px solid var(--danger); }
 .booru-notice { border-bottom-color: var(--accent); }
+.cleanup { padding-left: 1.2rem; } .cleanup li { margin-bottom: .3rem; }
+table.people { border-collapse: collapse; width: 100%; } table.people th, table.people td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--rule); }
+table.people tr.suspended td { opacity: .6; }
+.bulk-bar { position: sticky; top: 0; background: var(--page); padding: .4rem 0; z-index: 1; }
+.waiting > input[type=checkbox], .flag-list li > input[type=checkbox] { align-self: center; }
+.waiting-comment { display: flex; gap: .7rem; align-items: flex-start; }

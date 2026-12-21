@@ -1,10 +1,15 @@
-{% extends "base.html" %}{% from "macros.html" import person, when %}
+{% extends "base.html" %}{% from "macros.html" import person, when, token %}
 {% block title %}Flags - {{ booru.title }}{% endblock %}
 {% block main %} class="narrow"{% endblock %}
 {% block content %}<h1>{{ 'Closed flags' if closed else 'Flagged posts' }}</h1>
 <p class="meta">{% if closed %}<a href="{{ booru.path }}/flags">Open flags</a>{% else %}Posts someone has asked to have removed, waiting for a moderator.
   <a href="{{ booru.path }}/flags?closed=true">Closed flags</a>{% endif %}</p>
-{% if rows %}<ul class="flag-list">{% for f in rows %}<li>
+{% set picking = moderates and not closed and rows %}
+{% if picking %}<form method="post" action="{{ booru.path }}/flags" id="flagged" class="inline-form bulk-bar">{{ token(csrf) }}
+  <label class="check" hidden><input type="checkbox" data-tick-all="flagged"> All</label>
+  <input name="note" maxlength="500" placeholder="Why (optional)" aria-label="Why">
+  <button name="action" value="keep">Keep ticked</button> <button class="danger" name="action" value="remove">Remove ticked</button></form>{% endif %}
+{% if rows %}<ul class="flag-list">{% for f in rows %}<li>{% if picking %}<input type="checkbox" name="post" value="{{ f.post.number }}" form="flagged" aria-label="Tick post {{ f.post.number }}">{% endif %}
   {% if f.post.status == 'live' and f.post.rating in seen %}<a href="{{ f.post.path }}"><img src="{{ f.post.thumb_src }}" alt="Post {{ f.post.number }}"></a>{% endif %}
   <div><p><a href="{{ f.post.path }}">Post {{ f.post.number }}</a>: {{ f.reason }}</p>
   <p class="meta">{{ person(f.user) }}, {{ when(f.created_at) }}{% if f.outcome %}. {{ 'Removed' if f.outcome == 'removed' else 'Kept' }}{% if f.resolver %} by {{ person(f.resolver) }}{% endif %}{% endif %}</p></div></li>{% endfor %}</ul>

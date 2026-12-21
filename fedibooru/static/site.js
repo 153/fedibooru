@@ -353,3 +353,10 @@ document.querySelectorAll('textarea[name="tags"][data-booru]').forEach((box) => 
   box.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(show, 500); });
   show();
 });
+
+// A box that ticks every box belonging to one form, as on the review queue and the list of flags.
+document.querySelectorAll("input[type=checkbox][data-tick-all]").forEach((all) => {
+  const boxes = () => [...document.querySelectorAll(`input[type=checkbox][form="${all.dataset.tickAll}"]`)];
+  all.closest("label").hidden = false;
+  all.addEventListener("change", () => boxes().forEach((b) => { b.checked = all.checked; }));
+});

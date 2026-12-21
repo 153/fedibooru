@@ -407,8 +407,8 @@ def can_remove(db: Session, user: User | None, post: Post) -> bool:
             or (post.booru.local and post.uploader_id == user.id))
 
 
-def remove(db: Session, user: User, post: Post, reason: str = "", ban: str = "") -> None:
-    """`ban`: "booru" or "server", to keep the picture from coming back."""
+def remove(db: Session, user: User, post: Post, reason: str = "", ban: str = "", quiet: bool = False) -> None:
+    """`ban`: "booru" or "server", to keep the picture from coming back. `quiet`: the caller logs it."""
     from .ap import outbound
     booru = post.booru
     if not can_remove(db, user, post):
@@ -434,7 +434,7 @@ def remove(db: Session, user: User, post: Post, reason: str = "", ban: str = "")
         if proposal is not None:
             proposal.status, proposal.note = "refused", reason or "A moderator didn't approve it."
             outbound.answer(db, proposal)
-    if post.uploader_id != user.id:
+    if post.uploader_id != user.id and not quiet:
         boorus.log(db, booru if booru.local else None, user,
                    f"{'turned down' if held else 'removed'} post {post.number}{'' if booru.local else f' of {booru.address}'}"
                    + (f": {reason}" if reason else ""))

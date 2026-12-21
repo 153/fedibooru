@@ -86,7 +86,7 @@ def approve(db: Session, user: User, comment: Comment) -> None:
     outbound.wake()
 
 
-def remove(db: Session, user: User, comment: Comment) -> None:
+def remove(db: Session, user: User, comment: Comment, quiet: bool = False) -> None:
     from .ap import outbound
     booru, own = comment.post.booru, comment.author_id == user.id
     if not own and not boorus.moderates(db, user, booru) and not user.is_admin:
@@ -97,7 +97,7 @@ def remove(db: Session, user: User, comment: Comment) -> None:
     comment.status, comment.text = "removed", ""
     if booru.local:
         outbound.answer_comment(db, comment) if before == "held" else outbound.announce_comment_removal(db, comment)
-        if not own:
+        if not own and not quiet:
             boorus.log(db, booru, user, f"removed a comment on post {comment.post.number}")
     elif own:
         outbound.send_comment_removal(db, comment)

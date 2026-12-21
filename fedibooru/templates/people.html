@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% from "macros.html" import token, person, when %}
+{% block title %}Newest accounts{% endblock %}
+{% block content %}<h1>Newest accounts</h1>
+<p class="meta"><a href="/admin">Admin</a> ·
+  {% if here %}Made here · <a href="/admin/people?where=elsewhere">From other servers</a>{% else %}<a href="/admin/people">Made here</a> · From other servers{% endif %}</p>
+<p>The 200 newest, with what they've posted to boorus here. Tick several to act on them together.</p>
+<form method="post" action="/admin/people" id="people" class="inline-form bulk-bar">{{ token(csrf) }}
+  <label class="check" hidden><input type="checkbox" data-tick-all="people"> All</label>
+  <button name="action" value="suspend">Suspend ticked</button>
+  <button class="plain" name="action" value="restore">Lift their suspension</button>
+  <button class="danger" name="action" value="cleanup">Clean up after ticked…</button></form>
+<table class="people">
+  <thead><tr><th></th><th>Who</th><th>{{ 'Joined' if here else 'First seen' }}</th><th>Posts</th><th>Waiting</th><th>Comments</th><th></th></tr></thead>
+  <tbody>{% for p in people %}<tr{% if p.suspended %} class="suspended"{% endif %}>
+    <td>{% if not (p.local and p.is_admin) %}<input type="checkbox" name="who" value="{{ p.username }}@{{ p.domain }}" form="people" aria-label="Tick {{ p.handle }}">{% endif %}</td>
+    <td>{{ person(p) }}{% if p.is_admin %} <span class="mark">admin</span>{% endif %}{% if p.suspended %} <span class="mark">suspended</span>{% endif %}</td>
+    <td>{{ when(p.created_at) }}</td><td>{{ uploads.get(p.id, 0) }}</td><td>{{ held.get(p.id, 0) or '' }}</td><td>{{ talk.get(p.id, 0) }}</td>
+    <td>{% if not (p.local and p.is_admin) %}<a href="/admin/cleanup?who={{ (p.username ~ '@' ~ p.domain)|urlencode }}">Clean up</a>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="7" class="empty">Nobody yet.</td></tr>{% endfor %}</tbody></table>
+{% endblock %}

@@ -135,6 +135,13 @@ Hosting strangers' pictures is the riskiest part of this project, so these are i
 - Each person and booru has a storage limit.
 - Moderators can ban people, lock a post's tags, and approve held uploads. An uploader's first few are held.
 - There's a contact address for takedowns on every page.
+- For a flood of spam: the admin can make the server read-only, hold everything from young accounts, pause
+  federation and close sign-ups; each booru can pause uploads or comments or hold everything. New accounts get lower
+  limits and can't add links for their first day.
+- Afterwards, one step cleans up after someone: their posts, comments and pools go, their tag changes and wiki edits
+  are undone, their votes and flags are taken back, and they're suspended (an admin, for every booru here) or banned
+  (a moderator, for one booru). A preview shows what will go first. Admins see the newest accounts in a list and can
+  act on many at once; moderators can approve or turn down many waiting posts at once.
 
 An admin of a public server should look up the duties in their own country, such as registering for takedown
 notices, age checks, and reporting illegal material. Matching against databases of known illegal pictures, such as

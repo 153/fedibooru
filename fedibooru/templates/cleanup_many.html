@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% from "macros.html" import token, person %}
+{% block title %}Clean up after several{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Clean up after {{ many(plans|length, 'account', 'accounts') }}</h1>
+<p>In every booru on this server. Then each is suspended.</p>
+<table class="people"><thead><tr><th>Who</th><th>Posts</th><th>Comments</th><th>Tag changes</th><th>Wiki pages</th><th>Votes</th></tr></thead>
+<tbody>{% for p in plans %}<tr><td>{{ person(p.who) }}</td><td>{{ p.posts|length }}</td><td>{{ p.comments|length }}</td><td>{{ p.tag_changes|length }}</td><td>{{ p.wiki|length }}</td><td>{{ p.votes }}</td></tr>{% endfor %}</tbody></table>
+<p class="meta">Their posts and comments are removed, their tag changes and wiki edits undone, the pools they made deleted, and their votes and open flags taken back.</p>
+<form method="post" action="/admin/people" class="stack">{{ token(csrf) }}<input type="hidden" name="action" value="cleanup"><input type="hidden" name="confirmed" value="true">
+  {% for p in plans %}<input type="hidden" name="who" value="{{ p.who.username }}@{{ p.who.domain }}">{% endfor %}
+  <label>Reason <input name="reason" maxlength="300" placeholder="Spam"></label>
+  <p><button class="danger">Clean up and suspend them</button> <a href="/admin/people">Go back</a></p></form>
+{% endblock %}

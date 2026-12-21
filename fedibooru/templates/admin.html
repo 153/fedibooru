@@ -32,8 +32,8 @@
   <p><button>Save</button>{% if missing %} <button class="plain" name="defaults" value="true">Put back the usual list</button>{% endif %}</p></form>
 <h2 id="people">People</h2>
 <form method="post" action="/admin/person" class="inline-form">{{ token(csrf) }}<label>Name <input name="who" placeholder="name, or name@server" autocapitalize="off" required></label>
-<label>Action <select name="action"><option value="suspend">suspend</option><option value="restore">lift the suspension</option><option value="admin">make an admin</option></select></label><button>Do it</button></form>
-<ul class="rows">{% for p in people %}<li>{{ person(p) }}{% if p.is_admin %} <span class="mark">admin</span>{% endif %}{% if p.suspended %} <span class="mark">suspended</span>{% endif %} <span class="meta">joined {{ when(p.created_at) }}</span></li>{% endfor %}</ul>
+<label>Action <select name="action"><option value="suspend">suspend</option><option value="restore">lift the suspension</option><option value="cleanup">clean up after them and suspend</option><option value="admin">make an admin</option></select></label><button>Do it</button></form>
+<p><a href="/admin/people">Newest accounts</a>, to spot a wave of spam and deal with many at once.</p>
 <h2 id="servers">Blocked servers</h2>
 <form method="post" action="/admin/server" class="inline-form">{{ token(csrf) }}<label>Server <input name="domain" placeholder="example.com" autocapitalize="off" required></label><button name="action" value="block">Block</button></form>
 <ul class="rows">{% for b in blocked %}<li>{{ b.domain }} <form class="inline" method="post" action="/admin/server">{{ token(csrf) }}<input type="hidden" name="domain" value="{{ b.domain }}"><button class="small" name="action" value="unblock">Unblock</button></form></li>{% else %}<li>None.</li>{% endfor %}</ul>{% endblock %}

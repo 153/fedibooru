@@ -3,11 +3,22 @@
 {% block title %}Review - {{ booru.title }}{% endblock %}
 {% block content %}<h1>Waiting for approval</h1>
 {% if flagged %}<p class="flash"><a href="{{ booru.path }}/flags">{{ many(flagged, 'flagged post', 'flagged posts') }}</a> {{ 'waits' if flagged == 1 else 'wait' }} for a moderator too.</p>{% endif %}
-{% for p in posts %}<div class="waiting"><a href="{{ p.path }}"><img src="{{ p.thumb_src }}" alt="Post {{ p.number }}"></a>
+{% if senders|length > 1 or (senders and senders[0][1] > 2) %}<h2>From whom</h2>
+<ul class="rows">{% for who, n in senders %}<li>{{ person(who) }}: {{ n }} waiting <span class="meta">({{ 'joined' if who.local else 'first seen here' }} {{ when(who.created_at) }})</span>
+  {% if not (who.local and who.is_admin) %}<a href="{{ booru.path }}/cleanup?who={{ (who.username ~ '@' ~ who.domain)|urlencode }}">Clean up after them</a>{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% if posts or comments %}
+<form method="post" action="{{ booru.path }}/review" id="bulk" class="inline-form bulk-bar">{{ token(csrf) }}
+  <label class="check" hidden><input type="checkbox" data-tick-all="bulk"> All</label>
+  <button name="action" value="approve">Approve ticked</button>
+  <input name="reason" placeholder="Why not (optional)" aria-label="Why not" maxlength="500">
+  <button class="danger" name="action" value="remove">Turn down ticked</button></form>{% endif %}
+{% for p in posts %}<div class="waiting"><input type="checkbox" name="post" value="{{ p.number }}" form="bulk" aria-label="Tick post {{ p.number }}">
+  <a href="{{ p.path }}"><img src="{{ p.thumb_src }}" alt="Post {{ p.number }}"></a>
   <div><p>{{ person(p.uploader) }}, {{ when(p.published_at) }}, rated <strong>{{ p.rating }}</strong></p>
   <p>{% for t in tags_of[p.id] %}<span class="tag-{{ t.type }}">{{ t.name|words }}</span>{{ ', ' if not loop.last }}{% endfor %}</p>
   <div class="actions"><form method="post" action="{{ p.path }}/approve">{{ token(csrf) }}<button>Approve</button></form>
   <form method="post" action="{{ p.path }}/remove">{{ token(csrf) }}<input type="hidden" name="back" value="{{ booru.path }}/review"><input name="reason" placeholder="Why not" aria-label="Why not" maxlength="500"><button class="danger">Turn down</button></form></div></div></div>{% endfor %}
-{% for c in comments %}<div class="comment"><p class="meta">{{ person(c.author) }} on <a href="{{ c.post.path }}">post {{ c.post.number }}</a>, {{ when(c.published_at) }}</p><div class="text">{{ c.text|text(booru.path) }}</div>
-  <div class="actions">{% for action, label in (('approve', 'Approve'), ('remove', 'Turn down')) %}<form method="post" action="/comments/{{ c.id }}/{{ action }}">{{ token(csrf) }}<input type="hidden" name="back" value="{{ booru.path }}/review"><button>{{ label }}</button></form>{% endfor %}</div></div>{% endfor %}
+{% for c in comments %}<div class="comment waiting-comment"><input type="checkbox" name="comment" value="{{ c.id }}" form="bulk" aria-label="Tick this comment">
+  <div><p class="meta">{{ person(c.author) }} on <a href="{{ c.post.path }}">post {{ c.post.number }}</a>, {{ when(c.published_at) }}</p><div class="text">{{ c.text|text(booru.path) }}</div>
+  <div class="actions">{% for action, label in (('approve', 'Approve'), ('remove', 'Turn down')) %}<form method="post" action="/comments/{{ c.id }}/{{ action }}">{{ token(csrf) }}<input type="hidden" name="back" value="{{ booru.path }}/review"><button>{{ label }}</button></form>{% endfor %}</div></div></div>{% endfor %}
 {% if not posts and not comments and not flagged %}<p class="empty">Nothing is waiting.</p>{% endif %}{% endblock %}
