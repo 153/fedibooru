@@ -131,7 +131,23 @@ A sender that hears nothing sends the `Offer` again, waiting longer each time.
 - **Report:** `Flag` of the post. Fedibooru sends it from the server's own actor, without saying who reported.
 - **Taking something back:** `Delete` of one's own comment or post, sent to the booru.
 
-## 7. What followers get
+## 7. People and direct messages
+
+A person's actor has `icon` (their picture), `image` (their banner) and `attachment`: up to four `PropertyValue`s with
+`name` and an HTML `value`, links carrying `rel="me"`. Fedibooru reads the same from other servers' people, and shows
+their pictures from where they are.
+
+A **direct message** is `Create` of a `Note` addressed only to its recipient: `to` is their id, `cc` is empty, and it
+has a `Mention` of them. `content` starts with that mention; `source.content` has the plain text. `inReplyTo` is the
+last message between the two, and `"directMessage": true` is set for software that looks for it. It's delivered to the
+recipient's own inbox, never a shared one. Mastodon shows it as a private mention and sends answers the same way.
+
+A `Note` that comes in is taken as a message when it isn't addressed to the public, names someone here, and doesn't
+answer a post or comment here. Its id must be on its sender's server. A mention of the recipient at the start of the
+text is left out. `Delete` of it takes it back. A report of a message goes to its sender's server as a `Flag` of the
+sender and the message, from the server's own actor, if the person reporting it asks for that.
+
+## 8. What followers get
 
 `Follow` a booru to get, as an `Announce` from it:
 

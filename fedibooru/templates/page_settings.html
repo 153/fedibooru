@@ -1,0 +1,48 @@
+{% extends "base.html" %}{% from "macros.html" import token, grid %}
+{% block title %}Your page{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Your page</h1>
+<p class="meta"><a href="/u/{{ user.username }}">See your page</a> · <a href="/settings">Other settings</a></p>
+<nav class="contents" aria-label="On this page"><a href="#about">About you</a><a href="#pictures">Pictures</a><a href="#links">Links</a><a href="#showcase">Shown first</a><a href="#look">Look</a><a href="#css">CSS</a></nav>
+<h2 id="about">About you</h2>
+<form method="post" action="/settings/profile" class="stack">{{ token(csrf) }}<input type="hidden" name="back" value="/settings/page">
+  <label>Name <input name="display_name" maxlength="80" value="{{ user.display_name or '' }}"></label>
+  <label>About you <textarea name="bio" rows="4" maxlength="500">{{ user.bio }}</textarea></label><button>Save</button></form>
+<h2 id="pictures">Pictures</h2>
+<form method="post" action="/settings/page/pictures" enctype="multipart/form-data" class="stack">{{ token(csrf) }}
+  {% if user.avatar %}<img class="avatar big" src="{{ user.avatar_src }}" alt="Your picture">{% endif %}
+  <label>Your picture <input type="file" name="avatar" accept="image/*"> <span class="hint">Shown square, up to 256 pixels. Up to 2 MB.</span></label>
+  {% if user.avatar %}<label class="check"><input type="checkbox" name="drop_avatar" value="true"> Remove your picture</label>{% endif %}
+  {% if user.banner %}<img class="banner-preview" src="{{ user.banner_src }}" alt="Your banner">{% endif %}
+  <label>Banner <input type="file" name="banner" accept="image/*"> <span class="hint">The wide picture at the top of your page, about 3 to 1. Up to 5 MB.</span></label>
+  {% if user.banner %}<label class="check"><input type="checkbox" name="drop_banner" value="true"> Remove your banner</label>{% endif %}
+  <p class="hint">Only use pictures you may share. Other servers see them too.</p>
+  <button>Save</button></form>
+<h2 id="links">Links</h2>
+<form method="post" action="/settings/page/links" class="stack">{{ token(csrf) }}
+  <p class="hint">Up to four, such as your art elsewhere or another fediverse account. A link here gets rel="me", so a Mastodon account that links back shows it as verified.</p>
+  {% set have = user.link_list %}{% for i in range(4) %}<div class="inline-form link-row">
+    <label>Label <input name="label" maxlength="30" value="{{ have[i][0] if i < have|length else '' }}" placeholder="{{ ['Art', 'Mastodon', 'Site', 'Pronouns'][i] }}" class="short"></label>
+    <label>Says <input name="value" maxlength="200" value="{{ have[i][1] if i < have|length else '' }}" placeholder="{{ ['https://example.com/me', '@me@example.social', 'https://example.org', 'they/them'][i] }}"></label></div>{% endfor %}
+  <button>Save</button></form>
+<h2 id="showcase">Shown first</h2>
+<p>Up to {{ most }} posts at the top of your page. Add one with “Show on my page” on its own page.</p>
+{% if showcase %}<ul class="showcase-list">{% for p in showcase %}<li><a href="{{ p.path }}"><img src="{{ p.thumb_src }}" alt="Post {{ p.number }}"></a>
+  <form method="post" action="/settings/page/showcase" class="inline">{{ token(csrf) }}<input type="hidden" name="post_id" value="{{ p.id }}">
+  {% if not loop.first %}<button class="small plain" name="action" value="up" title="Earlier">←</button>{% endif %}{% if not loop.last %}<button class="small plain" name="action" value="down" title="Later">→</button>{% endif %}
+  <button class="small plain" name="action" value="remove">Take off</button></form></li>{% endfor %}</ul>
+{% else %}<p class="empty">None yet.</p>{% endif %}
+<h2 id="look">Look</h2>
+<form method="post" action="/settings/page/look" class="stack">{{ token(csrf) }}
+  <label>Your page's colour <select name="page_accent"><option value="">the viewer's own</option>{% for a in ACCENTS %}<option{% if a == user.page_accent %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
+  <label class="check"><input type="checkbox" name="show_favourites" value="true"{% if user.show_favourites %} checked{% endif %}> Show my favourites on my page</label>
+  <button>Save</button></form>
+<h2 id="css">CSS</h2>
+<p>Your own styles for your page, after the site's, so they win. People who chose to see everything in their own look don't get them.
+  Nothing can be loaded from elsewhere: no <code>url()</code> or <code>@import</code>.</p>
+<form method="post" action="/settings/page/css" class="stack">{{ token(csrf) }}
+  <label>CSS <textarea name="css" rows="10" class="code" autocapitalize="off" spellcheck="false" placeholder="/* For example: */
+.profile h1 { font-family: serif; }
+.profile-banner { border-radius: 0; }">{{ user.page_css }}</textarea></label>
+  <button>Save</button></form>
+{% endblock %}

@@ -385,6 +385,16 @@ def save_logo(data: bytes) -> str:
     return name
 
 
+def save_banner(data: bytes) -> str:
+    """The wide picture at the top of someone's page. Kept beside the logos."""
+    if len(data) > 5_000_000:
+        raise ServiceError("A banner can have up to 5 MB.", 413)
+    small = _small(_open(data), 1500)
+    name = hashlib.sha256(small).hexdigest()[:32]
+    _write(logo_path(name), small)
+    return name
+
+
 DIGIT_MOST, DIGIT_PIXELS = 500_000, 400
 
 

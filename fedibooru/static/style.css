@@ -234,3 +234,29 @@ table.people tr.suspended td { opacity: .6; }
 .bulk-bar { position: sticky; top: 0; background: var(--page); padding: .4rem 0; z-index: 1; }
 .waiting > input[type=checkbox], .flag-list li > input[type=checkbox] { align-self: center; }
 .waiting-comment { display: flex; gap: .7rem; align-items: flex-start; }
+.profile-banner { display: block; width: 100%; max-height: 280px; object-fit: cover; border-radius: 6px; margin-bottom: .8rem; }
+.profile-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.profile-head h1 { margin: 0; } .profile-head .address { margin: .2rem 0 0; }
+.profile-head > a.button { margin-left: auto; }
+.avatar { display: inline-block; width: 2rem; height: 2rem; border-radius: 50%; object-fit: cover; vertical-align: middle; }
+.avatar.big { width: 96px; height: 96px; border-radius: 12px; }
+.avatar.blank { display: inline-grid; place-items: center; background: var(--well); color: var(--meta); font-size: 2.4rem; font-weight: 700; }
+.profile-links { display: grid; grid-template-columns: max-content 1fr; gap: .2rem 1rem; margin: .8rem 0; }
+.profile-links dt { font-weight: 700; } .profile-links dd { margin: 0; overflow-wrap: anywhere; }
+.banner-preview { display: block; max-width: 100%; max-height: 160px; object-fit: cover; border-radius: 6px; }
+.showcase-list { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .8rem; }
+.showcase-list li { display: flex; flex-direction: column; align-items: center; gap: .2rem; }
+.showcase-list img { max-width: 120px; max-height: 120px; }
+.link-row { align-items: end; }
+.talks { list-style: none; padding: 0; } .talks li { display: flex; align-items: center; gap: .6rem; padding: .5rem 0; border-bottom: 1px solid var(--rule); }
+.talks li > a { flex: 1; display: grid; grid-template-columns: 2rem 1fr; grid-template-rows: auto auto; gap: 0 .6rem; color: inherit; text-decoration: none; }
+.talks li > a .avatar { grid-row: span 2; } .talks .last { color: var(--meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talks li.unread .last { color: var(--ink); font-weight: 600; }
+.avatar.blank:not(.big) { font-size: 1rem; }
+.thread { list-style: none; padding: 0; display: flex; flex-direction: column; gap: .6rem; margin: 1rem 0; }
+.message { max-width: 85%; align-self: flex-start; background: var(--well); padding: .5rem .8rem; border-radius: 10px; }
+.message.mine { align-self: flex-end; background: var(--sheet); border: 1px solid var(--rule); }
+.message .text p:last-child { margin-bottom: 0; } .message .meta { margin: .2rem 0 0; font-size: .8rem; }
+.message .actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: baseline; }
+details.inline { display: inline-block; } details.inline > summary { cursor: pointer; color: var(--accent); font-size: .85rem; list-style: none; }
+.message details.inline[open] { display: block; }

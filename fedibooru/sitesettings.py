@@ -70,6 +70,7 @@ SECTIONS: dict[str, tuple[str, str, list[Field]]] = {
         Field("new_account_hours", "Hours an account counts as new", "0: none do.", low=0, high=24 * 365),
         Field("new_limit_uploads", "Uploads by a new account in 10 minutes", "0: no limit besides the usual.", low=0, high=100_000),
         Field("new_limit_comments", "Comments by a new account in 10 minutes", "0: no limit besides the usual.", low=0, high=100_000),
+        Field("new_limit_messages", "Direct messages by a new account in an hour", "0: no limit besides the usual.", low=0, high=100_000),
         Field("new_account_links", "New accounts may post links",
               "In comments, descriptions, wiki pages and profiles. Spam is mostly links. A post's source is always allowed."),
     ]),
@@ -98,6 +99,7 @@ SECTIONS: dict[str, tuple[str, str, list[Field]]] = {
         Field("limit_wiki_edits", "Wiki edits by one person in an hour", low=0, high=100_000),
         Field("limit_votes", "Votes by one person in an hour", low=0, high=100_000),
         Field("limit_flags", "Flags by one person in an hour", low=0, high=100_000),
+        Field("limit_messages", "Direct messages by one person in an hour", low=0, high=100_000),
         Field("limit_reports", "Reports from one address in an hour", "Reports don't need an account.", low=0, high=100_000),
         Field("limit_signups", "New accounts from one address in an hour", low=0, high=100_000),
     ]),
@@ -109,9 +111,10 @@ FROM_FILE = {key: getattr(settings, key) for key in FIELDS}
 
 
 def apply_limits() -> None:
-    for name in ("uploads", "comments", "tag_changes", "wiki_edits", "votes", "flags", "reports", "signups"):
+    for name in ("uploads", "comments", "tag_changes", "wiki_edits", "votes", "flags", "reports", "signups", "messages"):
         getattr(ratelimit, name).limit = getattr(settings, f"limit_{name}")
     ratelimit.new_uploads.limit, ratelimit.new_comments.limit = settings.new_limit_uploads, settings.new_limit_comments
+    ratelimit.new_messages.limit = settings.new_limit_messages
 
 
 def load(db: Session) -> None:

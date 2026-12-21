@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% from "macros.html" import token, person, when %}
+{% block title %}Messages{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Messages</h1>
+<p class="meta">Between you and one other person, here or on any fediverse server; on Mastodon they show as private mentions.
+  They aren't encrypted: this server's admins, and the other person's, could read them. Admins here only look at one if it's reported to them.</p>
+<form method="get" action="/messages/to" class="inline-form">
+  <label>Write to <input name="who" placeholder="name, or name@server" autocapitalize="off" spellcheck="false" required></label><button>Open</button></form>
+{% if talks %}<ul class="talks">{% for other, last, n in talks %}<li{% if n %} class="unread"{% endif %}>
+  <a href="/messages/{{ other.username if other.local else other.username ~ '@' ~ other.domain }}">
+    {% if other.avatar %}<img class="avatar" src="{{ other.avatar_src }}" alt="">{% else %}<span class="avatar blank" aria-hidden="true">{{ (other.display_name or other.username)[:1]|upper }}</span>{% endif %}
+    <span class="who"><strong>{{ other.display_name or other.username }}</strong> <span class="meta">@{{ other.handle }}</span></span>
+    <span class="last">{{ 'You: ' if last.sender_id == user.id }}{{ last.text|truncate(90) }}</span></a>
+  <span class="meta">{{ when(last.created_at) }}{% if n %} · <strong>{{ n }} new</strong>{% endif %}</span></li>{% endfor %}</ul>
+{% else %}<p class="empty">No messages yet.</p>{% endif %}
+<h2 id="who-may">Who can write to you</h2>
+<form method="post" action="/messages/settings" class="stack">{{ token(csrf) }}
+  {% for key, label in FROM.items() %}<label class="check"><input type="radio" name="messages_from" value="{{ key }}"{% if user.messages_from == key %} checked{% endif %}> {{ label }}</label>{% endfor %}
+  <p class="hint">You can always answer someone who wrote to you first, and you can block anyone from their messages.</p>
+  <button>Save</button></form>
+{% if blocked %}<h2 id="blocked">Blocked</h2><p class="meta">They aren't told. Their messages don't reach you.</p>
+<ul class="rows">{% for b in blocked %}<li>{{ person(b.blocked) }} <form method="post" action="/messages/{{ b.blocked.username if b.blocked.local else b.blocked.username ~ '@' ~ b.blocked.domain }}/block" class="inline">{{ token(csrf) }}<button class="small plain" name="action" value="unblock">Unblock</button></form></li>{% endfor %}</ul>{% endif %}
+{% endblock %}

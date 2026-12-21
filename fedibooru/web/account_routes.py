@@ -165,11 +165,79 @@ def settings_page(request: Request, user: User = Depends(require_user)):
 
 
 @router.post("/settings/profile", dependencies=FORM)
-def save_profile(request: Request, display_name: str = Form(""), bio: str = Form(""), user: User = Depends(require_user),
-                 db: Session = Depends(get_db)):
+def save_profile(request: Request, display_name: str = Form(""), bio: str = Form(""), back: str = Form("/settings/page"),
+                 user: User = Depends(require_user), db: Session = Depends(get_db)):
     accounts.update_profile(db, user, display_name, bio)
     flash(request, "Saved.")
-    return back_to("/settings")
+    return back_to(safe_path(back) + "#about")
+
+
+@router.get("/settings/page")
+def page_settings(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    from .. import profiles
+    from ..boorus import ACCENTS
+    from ..config import RATINGS
+    return render(request, "page_settings.html", user, showcase=profiles.showcased(db, user, list(RATINGS)),
+                  most=profiles.MOST_SHOWCASE, ACCENTS=ACCENTS)
+
+
+@router.post("/settings/page/pictures", dependencies=FORM)
+def page_pictures(request: Request, avatar: UploadFile | None = File(None), banner: UploadFile | None = File(None),
+                  drop_avatar: bool = Form(False), drop_banner: bool = Form(False), user: User = Depends(require_user),
+                  db: Session = Depends(get_db)):
+    from .. import profiles
+    profiles.set_pictures(db, user, avatar.file.read(2_000_001) if avatar and avatar.filename else None,
+                          banner.file.read(5_000_001) if banner and banner.filename else None, drop_avatar, drop_banner)
+    flash(request, "Saved.")
+    return back_to("/settings/page#pictures")
+
+
+@router.post("/settings/page/links", dependencies=FORM)
+def page_links(request: Request, label: list[str] = Form([]), value: list[str] = Form([]), user: User = Depends(require_user),
+               db: Session = Depends(get_db)):
+    from .. import profiles
+    profiles.set_links(db, user, label, value)
+    flash(request, "Saved.")
+    return back_to("/settings/page#links")
+
+
+@router.post("/settings/page/look", dependencies=FORM)
+def page_look(request: Request, page_accent: str = Form(""), show_favourites: bool = Form(False), user: User = Depends(require_user),
+              db: Session = Depends(get_db)):
+    from .. import profiles
+    profiles.set_look(db, user, page_accent, show_favourites)
+    flash(request, "Saved.")
+    return back_to("/settings/page#look")
+
+
+@router.post("/settings/page/css", dependencies=FORM)
+def page_css(request: Request, css: str = Form(""), user: User = Depends(require_user), db: Session = Depends(get_db)):
+    from .. import profiles
+    profiles.set_css(db, user, css)
+    flash(request, "Saved." if user.page_css else "The CSS is gone.")
+    return back_to("/settings/page#css")
+
+
+@router.post("/settings/page/showcase", dependencies=FORM)
+def page_showcase(request: Request, post_id: int = Form(0), action: str = Form(""), user: User = Depends(require_user),
+                  db: Session = Depends(get_db)):
+    from .. import profiles
+    from ..models import Post
+    if action == "remove":
+        post = db.get(Post, post_id)
+        if post is not None and post_id in profiles.showcase_ids(user):
+            profiles.toggle_showcase(db, user, post)
+    elif action in ("up", "down"):
+        profiles.move_in_showcase(db, user, post_id, -1 if action == "up" else 1)
+    return back_to("/settings/page#showcase")
+
+
+@router.get("/u/{name}/style.css")
+def person_style(name: str, db: Session = Depends(get_db)):
+    who = accounts.find_local(db, name)
+    if who is None or who.deleted:
+        raise HTTPException(404, "Nobody here by that name")
+    return Response(who.page_css, media_type="text/css", headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 @router.post("/settings/view", dependencies=FORM)

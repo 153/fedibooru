@@ -945,7 +945,7 @@ def test_admin_settings_and_page_sizes(admin, ann, bob):
                  comment_policy="anyone", listed="true", remote_votes="true", posts_per_page="", page_size_sent="true")
         assert ann.get(f"/b/{b}/posts").count('loading="lazy"') == 2                                # the server's again
 
-        limits = {f"limit_{k}": "100" for k in ("uploads", "comments", "tag_changes", "wiki_edits", "votes", "flags", "reports", "signups")}
+        limits = {f"limit_{k}": "100" for k in ("uploads", "comments", "tag_changes", "wiki_edits", "votes", "flags", "reports", "signups", "messages")}
         admin.post("/admin/settings/limits", page="/admin", **{**limits, "limit_uploads": "1"})
         bob.upload(b, "dog")
         bob.upload(b, "dog", status=429)
@@ -1029,7 +1029,7 @@ def test_booru_switches(ann, bob, guest):
 
 def test_new_accounts(admin, ann, bob):
     b = ann.booru()
-    newcomers = dict(new_account_hours="24", new_limit_uploads="2", new_limit_comments="1")
+    newcomers = dict(new_account_hours="24", new_limit_uploads="2", new_limit_comments="1", new_limit_messages="5")
     try:
         admin.post("/admin/settings/newcomers", page="/admin", **newcomers)
         bob.upload(b, "cat")
@@ -1400,3 +1400,74 @@ def test_booru_blocks_servers(ann, guest):
         with pytest.raises(ServiceError, match="people from your server"):
             boorus.may_take_part(db, far, booru)
         boorus.may_take_part(db, near, booru)
+
+
+def test_profile_page(ann, bob, guest):
+    b = ann.booru()
+    ann.upload(b, "cat")
+    ann.upload(b, "dog")
+    r = ann.post("/settings/page/pictures", page="/settings/page", files={"avatar": ("a.png", picture(), "image/png"),
+                                                                          "banner": ("b.png", picture(size=(900, 300)), "image/png")})
+    assert r.status_code == 303
+    ann.post("/settings/page/links", page="/settings/page", label=["Art", "Pronouns", "", ""], value=["https://example.com/ann", "she/her", "", ""])
+    assert ann.post("/settings/page/links", page="/settings/page", label=["Only a label"], value=[""]).status_code == 400
+    assert ann.post("/settings/page/css", page="/settings/page", css="body { background: url(https://x.example/a.png) }").status_code == 400
+    ann.post("/settings/page/css", page="/settings/page", css=".profile h1 { color: red }")
+    ann.post("/settings/page/look", page="/settings/page", page_accent="pink")
+    ann.post(f"/b/{b}/2/showcase", page=f"/b/{b}/2")
+    page = guest.get(f"/u/{ann.name}")
+    assert 'class="profile-banner"' in page and 'class="avatar big"' in page and 'rel="me nofollow noopener"' in page and "she/her" in page
+    assert 'data-accent="pink"' in page and f"/u/{ann.name}/style.css" in page and "Shown first" in page
+    assert "Favourites" not in page                                                   # show_favourites was left unticked
+    assert "color: red" in guest.get(f"/u/{ann.name}/style.css")
+    for src in re.findall(r'<img class="(?:profile-banner|avatar big)" src="([^"]+)"', page) or ["missing"]:
+        assert guest.c.get(src).headers["content-type"] == "image/webp", src
+    assert "On your page" in ann.get(f"/b/{b}/2") and "Take off" in ann.get("/settings/page")
+    actor = guest.c.get(f"/u/{ann.name}", headers={"Accept": "application/activity+json"}).json()
+    assert actor["icon"]["url"].startswith("http") and actor["image"] and actor["attachment"][1] == {"type": "PropertyValue", "name": "Pronouns", "value": "she/her"}
+    bob.post("/theme", page="/settings", theme="", own_look="true")
+    assert f"/u/{ann.name}/style.css" not in bob.get(f"/u/{ann.name}")            # bob sees everything his own way
+
+
+def test_messages_here(admin, ann, bob, guest):
+    assert guest.c.get("/messages").status_code in (303, 401)
+    ann.post(f"/messages/{bob.name}", page="/messages", text="Hello bob")
+    assert "✉ 1" in bob.get("/help") and "Messages (1)" in bob.get("/help")
+    thread = bob.get(f"/messages/{ann.name}")
+    assert "Hello bob" in thread and "✉" not in bob.get("/help")                 # read now
+    bob.post(f"/messages/{ann.name}", page=f"/messages/{ann.name}", text="Hi ann")
+    assert "Hi ann" in ann.get(f"/messages/{bob.name}") and "seen" in ann.get(f"/messages/{bob.name}")
+    assert bob.name in ann.get("/messages")
+
+    # Who may write, and blocking.
+    carl = Person()
+    bob.post("/messages/settings", page="/messages", messages_from="nobody")
+    assert carl.post(f"/messages/{bob.name}", page="/messages", text="hey").status_code == 403
+    assert ann.post(f"/messages/{bob.name}", page="/messages", text="still me").status_code == 303   # ann wrote to him... and he answered
+    bob.post("/messages/settings", page="/messages", messages_from="everyone")
+    carl.post(f"/messages/{bob.name}", page="/messages", text="hey")
+    bob.post(f"/messages/{carl.name}/block", page=f"/messages/{carl.name}", action="block")
+    assert carl.post(f"/messages/{bob.name}", page="/messages", text="again").status_code == 403
+    assert "again" not in bob.get(f"/messages/{carl.name}") and carl.name in bob.get("/messages")
+    bob.post(f"/messages/{carl.name}/block", page="/messages", action="unblock")
+
+    # Reporting shows it to the admins, and no other message.
+    with SessionLocal() as db:
+        from fedibooru.models import Message
+        hey = db.scalar(select(Message).where(Message.text == "hey")).id
+        hello = db.scalar(select(Message).where(Message.text == "Hello bob")).id
+    bob.post(f"/messages/m/{hey}", page=f"/messages/{carl.name}", action="report", reason="Spam")
+    reported = admin.get("/admin/messages")
+    assert "hey" in reported and "Spam" in reported and "Hello bob" not in reported
+    assert ann.get("/admin/messages", status=403)
+    assert carl.post(f"/messages/m/{hello}", page="/messages", action="hide").status_code == 404      # not his
+
+    # Taking back, and removing from one's own list.
+    ann.post(f"/messages/m/{hello}", page="/messages", action="unsend")
+    assert "Hello bob" not in bob.get(f"/messages/{ann.name}")
+    with SessionLocal() as db:
+        hi = db.scalar(select(Message).where(Message.text == "Hi ann")).id
+    ann.post(f"/messages/m/{hi}", page="/messages", action="hide")
+    assert "Hi ann" not in ann.get(f"/messages/{bob.name}") and "Hi ann" in bob.get(f"/messages/{ann.name}")
+    assert ann.post(f"/messages/{ann.name}", page="/messages", text="me").status_code == 400
+    assert ann.post(f"/messages/{bob.name}", page="/messages", text="   ").status_code == 400

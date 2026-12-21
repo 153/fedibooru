@@ -132,7 +132,8 @@ def digit(name: str):
 
 @router.get("/logo/{name}")
 def logo(name: str, db: Session = Depends(get_db)):
-    if db.scalar(select(Booru.id).where(Booru.local, Booru.logo == name)) is None:
+    if (db.scalar(select(Booru.id).where(Booru.local, Booru.logo == name)) is None
+            and db.scalar(select(User.id).where(User.local, (User.avatar == name) | (User.banner == name)).limit(1)) is None):
         raise HTTPException(404, "There's no such picture.")
     return _file(files.logo_path(name), "image/webp", True)
 
@@ -212,9 +213,13 @@ def person(request: Request, handle: str, user: User | None = Depends(current_us
         return tombstone(who.ap_id) if who.deleted else ap(serialize.user_actor(who))
     if who is None or who.deleted:
         raise ServiceError("This server doesn't know anyone by that name.", 404)
+    from .. import messages, profiles
     uploads, total = search.find(db, f"user:{who.username}@{who.domain}", None, user, size=24)
-    favourites, likes = search.find(db, f"fav:{who.username}@{who.domain}", None, user, size=12)
-    return render(request, "person.html", user, who=who, uploads=uploads, total=total, favourites=favourites, likes=likes)
+    favourites, likes = search.find(db, f"fav:{who.username}@{who.domain}", None, user, size=12) if who.show_favourites else ([], 0)
+    return render(request, "person.html", user, who=who, uploads=uploads, total=total, favourites=favourites, likes=likes,
+                  showcase=profiles.showcased(db, who, search.seen_by(user)),
+                  may_message=user is not None and messages.may_send(db, user, who, quiet=True),
+                  page_accent=who.page_accent if who.local else "")
 
 
 # ---- starting a booru --------------------------------------------------------------------------------------
@@ -815,6 +820,7 @@ def post_page(request: Request, handle: str, number: int, q: str = "", user: Use
         if post is None or post.status == "held":
             raise HTTPException(404, "There's no such post")
         return tombstone(post.ap_id) if post.status == "removed" else ap(serialize.post_object(db, post))
+    from .. import profiles
     post = post_at(request, db, user, handle, number, fresh=True)
     booru, highest = post.booru, search.seen_by(user)
     if post.hidden and not boorus.moderates(db, user, booru):
@@ -833,7 +839,8 @@ def post_page(request: Request, handle: str, number: int, q: str = "", user: Use
                   children=pools.children(db, post, highest), in_pools=in_pools,
                   pool_choices=[p for p, _ in pools.listed(db, booru)[:100]] if user and booru.local else [],
                   older=older, comments=comments.on(db, post, user), favourite=posts.is_favourite(db, user, post),
-                  my_vote=posts.vote_of(db, user, post), may_vote=posts.may_vote(booru, user), flags=flags.open_on(db, post) if booru.local else [],
+                  my_vote=posts.vote_of(db, user, post), may_vote=posts.may_vote(booru, user),
+                  on_page=user is not None and post.id in profiles.showcase_ids(user), flags=flags.open_on(db, post) if booru.local else [],
                   moderates=boorus.moderates(db, user, booru), can_remove=posts.can_remove(db, user, post), waiting=waiting,
                   describes=bool(user) and (not booru.local or posts.may_describe(db, user, post)),
                   alt=f"Post {post.number}: " + ", ".join(t.name.replace("_", " ") for t in found[:30]))
@@ -914,6 +921,15 @@ def flags_bulk(request: Request, handle: str, action: str = Form(""), note: str 
             done += 1
     flash(request, f"{'Removed' if action == 'remove' else 'Kept'} {many(done, 'post', 'posts')}." if done else "Nothing was ticked.")
     return go(f"{booru.path}/flags")
+
+
+@router.post("/b/{handle}/{number:int}/showcase", dependencies=FORM)
+def showcase(request: Request, handle: str, number: int, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    from .. import profiles
+    post = post_at(request, db, user, handle, number)
+    on = profiles.toggle_showcase(db, user, post)
+    flash(request, "It's on your page now." if on else "Taken off your page.")
+    return go(post.path)
 
 
 @router.post("/b/{handle}/{number:int}/comment", dependencies=FORM)

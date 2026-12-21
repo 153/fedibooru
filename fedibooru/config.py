@@ -59,6 +59,8 @@ DEFAULTS: dict[str, Any] = {
     "limit_wiki_edits": 30,       # per person, in an hour
     "limit_votes": 300,           # per person, in an hour
     "limit_flags": 10,            # per person, in an hour
+    "limit_messages": 30,         # direct messages per person, in an hour
+    "new_limit_messages": 5,      # by a new account, in an hour, besides the above
     "limit_reports": 10,          # per address, in an hour
     "limit_signups": 10,          # per address, in an hour
     # the server
@@ -142,6 +144,8 @@ class Settings:
     limit_wiki_edits: int
     limit_votes: int
     limit_flags: int
+    limit_messages: int
+    new_limit_messages: int
     limit_reports: int
     limit_signups: int
     base_url: str

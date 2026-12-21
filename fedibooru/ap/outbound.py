@@ -95,6 +95,39 @@ def send_report(db: Session, post: Post, text: str) -> None:
             [post.booru.shared_inbox or post.booru.inbox])
 
 
+# ---- direct messages ---------------------------------------------------------------------------
+
+
+def message_object(message) -> dict:
+    from ..messages import as_html
+    r = message.recipient
+    return {"id": message.ap_id, "type": "Note", "attributedTo": message.sender.ap_id, "to": [r.ap_id], "cc": [],
+            "content": as_html(message), "source": {"content": message.text, "mediaType": "text/plain"},
+            "published": iso(message.created_at), "inReplyTo": message.in_reply_to,
+            "tag": [{"type": "Mention", "href": r.ap_id, "name": f"@{r.username}@{r.domain}"}], "directMessage": True}
+
+
+def send_message(db: Session, message) -> None:
+    """Only to the recipient's own inbox: a shared one would do, but their own keeps it between the two servers' people."""
+    sender, recipient = message.sender, message.recipient
+    enqueue(db, _activity("Create", sender.ap_id, [recipient.ap_id], message_object(message), cc=[],
+                          published=iso(message.created_at)), sender.ap_id, [recipient.inbox or recipient.shared_inbox])
+
+
+def send_message_removal(db: Session, message) -> None:
+    sender, recipient = message.sender, message.recipient
+    enqueue(db, _activity("Delete", sender.ap_id, [recipient.ap_id], {"id": message.ap_id, "type": "Tombstone"}),
+            sender.ap_id, [recipient.inbox or recipient.shared_inbox])
+
+
+def send_message_report(db: Session, message) -> None:
+    """From the server itself, as for posts, so that the person who reported it isn't named."""
+    actor = urls.instance_actor()
+    sender = message.sender
+    enqueue(db, _activity("Flag", actor, [sender.ap_id], [sender.ap_id, message.ap_id], content=message.reported or ""), actor,
+            [sender.shared_inbox or sender.inbox])
+
+
 # ---- from boorus here --------------------------------------------------------------------------
 
 

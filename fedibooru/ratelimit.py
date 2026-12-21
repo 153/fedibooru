@@ -67,6 +67,8 @@ votes = Limiter(settings.limit_votes, 3600)                   # (person,)
 flags = Limiter(settings.limit_flags, 3600)                   # (person,)
 new_uploads = Limiter(settings.new_limit_uploads, 10 * 60)    # (person,), for new accounts, besides the above
 new_comments = Limiter(settings.new_limit_comments, 10 * 60)  # (person,)
+messages = Limiter(settings.limit_messages, 3600)             # (person,)
+new_messages = Limiter(settings.new_limit_messages, 3600)     # (person,)
 
 
 def minutes(seconds: int) -> str:

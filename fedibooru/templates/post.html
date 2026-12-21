@@ -42,6 +42,7 @@
   <div class="actions">
     <form method="post" action="{{ post.path }}/favourite">{{ token(csrf) }}<input type="hidden" name="q" value="{{ q }}">
       {% if favourite %}<button name="action" value="remove" aria-pressed="true">In your favourites</button>{% else %}<button name="action" value="add">Add to favourites</button>{% endif %}</form>
+    {% if post.status == 'live' %}<form method="post" action="{{ post.path }}/showcase">{{ token(csrf) }}<button class="plain"{% if on_page %} aria-pressed="true"{% endif %}>{{ 'On your page' if on_page else 'Show on my page' }}</button></form>{% endif %}
     {% if (may_vote or (not user and (booru.local or booru.remote_votes))) and post.status == 'live' %}<form method="post" action="{{ post.path }}/vote" class="votes">{{ token(csrf) }}<input type="hidden" name="q" value="{{ q }}">
       <button class="plain" name="value" value="{{ 0 if my_vote == 1 else 1 }}" aria-pressed="{{ 'true' if my_vote == 1 else 'false' }}" title="Vote up">▲</button>
       <span class="score" title="Score">{{ post.score }}</span>

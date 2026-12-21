@@ -50,6 +50,14 @@ class User(Base):
     api_key_hash: Mapped[str | None]                               # SHA-256 of their key for booru apps, if they made one
     invite_id: Mapped[int | None] = mapped_column(ForeignKey("invites.id", use_alter=True), index=True)   # how they joined
     suspended_until: Mapped[datetime | None]                       # a suspension that ends by itself
+    avatar: Mapped[str | None]                                     # here, a picture's name; elsewhere, its address
+    banner: Mapped[str | None]                                     # the wide picture at the top of their page
+    links: Mapped[str] = mapped_column(Text, default="", server_default="")        # JSON: [[label, value], ...]
+    page_accent: Mapped[str] = mapped_column(default="", server_default="")        # their page's colour
+    page_css: Mapped[str] = mapped_column(Text, default="", server_default="")     # their page's own styles
+    showcase: Mapped[str] = mapped_column(Text, default="", server_default="")     # post ids, in order
+    show_favourites: Mapped[bool] = mapped_column(default=True, server_default="1")
+    messages_from: Mapped[str] = mapped_column(default="everyone", server_default="everyone")   # everyone, local, nobody
     signup_address: Mapped[str | None]                             # kept for a while: see addresses.py
     last_address: Mapped[str | None]
     address_seen_at: Mapped[datetime | None]
@@ -59,6 +67,26 @@ class User(Base):
     @property
     def handle(self) -> str:
         return self.username if self.local else f"{self.username}@{self.domain}"
+
+    @property
+    def avatar_src(self) -> str | None:
+        return (f"/logo/{self.avatar}" if self.local else self.avatar) if self.avatar else None
+
+    @property
+    def banner_src(self) -> str | None:
+        return (f"/logo/{self.banner}" if self.local else self.banner) if self.banner else None
+
+    @property
+    def link_list(self) -> list[tuple[str, str]]:
+        import json
+        try:
+            return [(str(a), str(b)) for a, b in json.loads(self.links or "[]")][:4]
+        except (ValueError, TypeError):
+            return []
+
+    @property
+    def page_css_version(self) -> str:
+        return hashlib.sha256(self.page_css.encode()).hexdigest()[:10]
 
     @property
     def suspended(self) -> bool:
@@ -459,6 +487,36 @@ class Invite(Base):
     @property
     def path(self) -> str:
         return f"/register?invite={self.code}"
+
+
+class Message(Base):
+    """A direct message, as one person here has it: sent by them, or to them. A message to several people here is
+    kept once for each."""
+    __tablename__ = "messages"
+    __table_args__ = (UniqueConstraint("ap_id", "recipient_id"), Index("ix_messages_pair", "recipient_id", "sender_id", "id"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ap_id: Mapped[str] = mapped_column(index=True)
+    sender_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    recipient_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    text: Mapped[str] = mapped_column(Text)
+    in_reply_to: Mapped[str | None]
+    read_at: Mapped[datetime | None]
+    sender_gone: Mapped[bool] = mapped_column(default=False)      # the sender took it out of their list
+    recipient_gone: Mapped[bool] = mapped_column(default=False)
+    reported: Mapped[str | None] = mapped_column(Text)            # why the recipient showed it to the admins
+    reported_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    sender: Mapped[User] = relationship(foreign_keys=[sender_id])
+    recipient: Mapped[User] = relationship(foreign_keys=[recipient_id])
+
+
+class PersonBlock(Base):
+    """Someone a person here doesn't want messages from."""
+    __tablename__ = "person_blocks"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    blocked_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    blocked: Mapped[User] = relationship(foreign_keys=[blocked_id])
 
 
 class ModNote(Base):

@@ -442,3 +442,50 @@ def test_votes_travel(servers, ann, bob, eve):
     assert a.post("vote", 1)["score"] == -1                                  # not counted
     ann.post("/b/vote/1/vote", value="1")                                    # but votes from a still are
     assert a.post("vote", 1)["score"] == 0
+
+
+def test_direct_messages_travel(servers, ann, bob, eve):
+    a, b, c = servers
+    assert ann.post(f"/messages/bob@{b.domain}", text="Hello from a").status_code == 303
+    wait_for(lambda: "Hello from a" in bob.get(f"/messages/ann@{a.domain}"), "ann's message on b")
+    assert "Hello from a" not in bob.get(f"/u/ann@{a.domain}") and not b.sql("SELECT 1 FROM comments WHERE text LIKE 'Hello%'")
+    bob.post(f"/messages/ann@{a.domain}", text="Hi ann")
+    wait_for(lambda: "Hi ann" in ann.get(f"/messages/bob@{b.domain}"), "bob's answer on a")
+    first = a.sql("SELECT ap_id FROM messages WHERE text='Hello from a'")[0]["ap_id"]
+    assert b.sql("SELECT in_reply_to FROM messages WHERE text='Hi ann'")[0]["in_reply_to"] == first
+
+    # As Mastodon sends a private mention: a mention at the start, and addressed only to ann.
+    note = {"id": f"{c.base}/statuses/dm1", "type": "Note", "attributedTo": eve.id, "to": [ann.id], "cc": [],
+            "content": f'<p><span class="h-card"><a href="{ann.id}">@<span>ann</span></a></span> psst, <b>secret</b></p>',
+            "tag": [{"type": "Mention", "href": ann.id}]}
+    assert signed(eve.id, c, {"id": f"{c.base}/activities/dm1", "type": "Create", "actor": eve.id, "to": [ann.id], "object": note},
+                  f"{a.base}/inbox") == 202
+    text = a.sql("SELECT text FROM messages WHERE ap_id=?", note["id"])[0]["text"]
+    assert text == "psst, secret"
+    signed(eve.id, c, {"id": f"{c.base}/activities/dm2", "type": "Delete", "actor": eve.id, "object": note["id"]}, f"{a.base}/inbox")
+    assert not a.sql("SELECT 1 FROM messages WHERE ap_id=?", note["id"])
+
+    # Taking one back asks the other server to delete it too.
+    mine = a.sql("SELECT id FROM messages WHERE text='Hello from a'")[0]["id"]
+    ann.post(f"/messages/m/{mine}", action="unsend")
+    wait_for(lambda: not b.sql("SELECT 1 FROM messages WHERE text='Hello from a'"), "the message gone from b")
+
+    # Who may write: bob takes messages only from people on his own server, except those he wrote to first.
+    bob.post("/messages/settings", messages_from="local")
+    eve.post(f"/messages/bob@{b.domain}", text="Can you hear me?")
+    time.sleep(1.5)
+    assert not b.sql("SELECT 1 FROM messages WHERE text='Can you hear me?'")
+    bob.post("/messages/settings", messages_from="everyone")
+
+
+def test_profiles_travel(servers, ann, bob):
+    a, b, _ = servers
+    ann.post("/settings/page/links", label=["Art", "Pronouns"], value=["https://example.com/ann", "she/her"])
+    ann.post("/settings/page/pictures", files={"avatar": ("a.png", picture(), "image/png")})
+    actor = httpx.get(ann.id, headers=AP).json()
+    assert actor["icon"]["url"].startswith(a.base + "/logo/")
+    assert [p["name"] for p in actor["attachment"]] == ["Art", "Pronouns"] and 'rel="me' in actor["attachment"][0]["value"]
+    b.sql("UPDATE users SET fetched_at=NULL WHERE ap_id=?", ann.id)
+    bob.get(f"/messages/ann@{a.domain}")                                 # opening it fetches her again
+    wait_for(lambda: b.sql("SELECT avatar FROM users WHERE ap_id=?", ann.id)[0]["avatar"], "her picture's address on b")
+    assert "she/her" in bob.get(f"/u/ann@{a.domain}")

@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% from "macros.html" import token, person, when %}
+{% block title %}Messages with {{ other.handle }}{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% set path = '/messages/' ~ (other.username if other.local else other.username ~ '@' ~ other.domain) %}
+{% block content %}<p class="meta"><a href="/messages">Messages</a></p>
+<div class="profile-head">
+  {% if other.avatar %}<img class="avatar big" src="{{ other.avatar_src }}" alt="">{% else %}<span class="avatar big blank" aria-hidden="true">{{ (other.display_name or other.username)[:1]|upper }}</span>{% endif %}
+  <div><h1>{{ other.display_name or other.username }}</h1><p class="address"><a href="/u/{{ other.handle }}">@{{ other.username }}@{{ other.domain }}</a></p></div>
+  <form method="post" action="{{ path }}/block" class="inline">{{ token(csrf) }}{% if blocked %}<button class="plain" name="action" value="unblock">Unblock</button>{% else %}<button class="plain" name="action" value="block">Block</button>{% endif %}</form>
+</div>
+{% if blocked %}<p class="flash">You've blocked them: their messages don't reach you, and you can't write to them.</p>{% endif %}
+<ol class="thread">{% for m in rows %}{% set mine = m.sender_id == user.id %}<li class="message{{ ' mine' if mine }}" id="m{{ m.id }}">
+  <div class="text">{{ m.text|text }}</div>
+  <p class="meta">{{ when(m.created_at) }}{% if mine and m.recipient.local and m.read_at %} · seen{% endif %}{% if m.reported_at or (m.reported and not mine) %} · reported{% endif %}</p>
+  <div class="actions">
+  {% if mine %}<form method="post" action="/messages/m/{{ m.id }}" class="inline">{{ token(csrf) }}<button class="small plain" name="action" value="unsend" title="Gone for both of you{{ ', and their server is asked to delete it' if not other.local }}">Take back</button></form>
+  {% else %}<form method="post" action="/messages/m/{{ m.id }}" class="inline">{{ token(csrf) }}<button class="small plain" name="action" value="hide">Remove from my list</button></form>
+  {% if not m.reported %}<details class="inline"><summary class="small">Report</summary>
+    <form method="post" action="/messages/m/{{ m.id }}" class="stack">{{ token(csrf) }}<input type="hidden" name="action" value="report">
+      <label>Why <input name="reason" maxlength="1000" placeholder="Spam, harassment…"></label>
+      {% if not other.local %}<label class="check"><input type="checkbox" name="forward" value="true"> Tell {{ other.domain }} too, without saying who you are</label>{% endif %}
+      <p class="hint">This server's admins will see this message.</p><button class="danger">Report it</button></form></details>{% endif %}{% endif %}
+  </div></li>{% else %}<li class="empty">Nothing yet. Say hello.</li>{% endfor %}</ol>
+{% if may_write %}<form method="post" action="{{ path }}" class="stack compose">{{ token(csrf) }}
+  <label>Message <textarea name="text" rows="3" maxlength="5000" required></textarea></label><button>Send</button></form>
+{% elif not blocked %}<p class="empty">{{ why_not }}</p>{% endif %}
+{% endblock %}

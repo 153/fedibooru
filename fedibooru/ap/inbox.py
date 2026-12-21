@@ -197,6 +197,30 @@ def _on_announce(db: Session, activity: dict, signer: Booru) -> None:
         _announced_removal(db, ap_id, signer)
 
 
+def _direct_message(db: Session, obj: dict, signer: User) -> bool:
+    """A message to people here, rather than a comment: not public, addressed to someone here, and not an answer to a
+    post or comment here. Says whether it was one, taken or not."""
+    from .. import messages
+    addressed = [v for key in ("to", "cc", "bto", "bcc") for v in as_list(obj.get(key)) if isinstance(v, str)]
+    if PUBLIC_FORMS.intersection(addressed) or not id_of(obj):
+        return False
+    local = [u for u in db.scalars(select(User).where(User.ap_id.in_(addressed[:50]), User.local)) if not u.is_bot]
+    if not local or _post_answered(db, obj) is not None:
+        return False
+    if urls.host_of(id_of(obj)) != urls.host_of(signer.ap_id):
+        raise Ignored("a message has to come from its sender's server")
+    text = from_html(text_of(obj.get("content")), messages.LONGEST)
+    for person in local:                                   # leave out the mention of them at the start
+        for form in (f"@{person.username}@{person.domain}", f"@{person.username}"):
+            if text.startswith(form):
+                text = text[len(form):].lstrip()
+                break
+    if not text.strip():
+        raise Ignored("an empty message")
+    messages.receive(db, {**obj, "id": id_of(obj)}, signer, local, text, parse_time(obj.get("published")))
+    return True
+
+
 def _announced_comment(db: Session, obj: dict, booru: Booru) -> None:
     ap_id, author_id = id_of(obj), id_of(obj.get("attributedTo"))
     if not ap_id or not author_id:
@@ -245,6 +269,8 @@ def _on_create(db: Session, activity: dict, signer: User) -> None:
     obj = activity.get("object")
     if not isinstance(obj, dict) or obj.get("type") != "Note" or id_of(obj.get("attributedTo")) != signer.ap_id:
         raise Ignored("not a comment")
+    if _direct_message(db, obj, signer):
+        return
     post = _post_answered(db, obj)
     if post is None or not post.booru.local:
         raise Ignored("not about a post here")
@@ -357,6 +383,9 @@ def _on_delete(db: Session, activity: dict, signer: User | Booru) -> None:
         return
     if isinstance(signer, Booru):
         return _announced_removal(db, ap_id or "", signer)
+    from .. import messages
+    if messages.removed_elsewhere(db, ap_id or "", signer):
+        return
     comment = db.scalar(select(Comment).where(Comment.ap_id == ap_id, Comment.author_id == signer.id))
     if comment is not None and comment.post.booru.local:
         return comments.remove(db, signer, comment)

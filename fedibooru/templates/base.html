@@ -1,5 +1,6 @@
 {% from "macros.html" import token %}<!DOCTYPE html>
-<html lang="en" data-theme="{{ theme }}"{% if booru_accent %} data-accent="{{ booru_accent }}"{% endif %}>
+{% set here_accent = booru_accent or (page_accent if page_accent and not (user and user.own_look) else '') %}
+<html lang="en" data-theme="{{ theme }}"{% if here_accent %} data-accent="{{ here_accent }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -44,8 +45,9 @@
       {% if user %}<a href="/reports">Queue{% if duties %} <span class="count">{{ duties }}</span>{% endif %}</a>{% endif %}
     {% endif %}
     {% if user %}
-      <details class="menu"><summary>{{ user.username }}{% if booru and duties %} <span class="count" title="Waiting in your queue">{{ duties }}</span>{% endif %}</summary><div>
+      <details class="menu"><summary>{{ user.username }}{% if booru and duties %} <span class="count" title="Waiting in your queue">{{ duties }}</span>{% endif %}{% if unread %} <span class="count" title="Unread messages">✉ {{ unread }}</span>{% endif %}</summary><div>
         <a href="/u/{{ user.username }}">Your page</a>
+        <a href="/messages">Messages{% if unread %} ({{ unread }}){% endif %}</a>
         {% if booru %}<a href="/reports">Queue{% if duties %} ({{ duties }}){% endif %}</a>{% endif %}
         <a href="/sent">Sent to other servers</a>
         <a href="/settings">Settings</a>

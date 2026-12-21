@@ -98,6 +98,7 @@ Each person can keep a list of hidden tags, which works on every booru.
 | Upload to a booru elsewhere | `Offer` of the post, answered with `Accept`, `TentativeAccept` (held) or `Reject` |
 | Tag change | `Offer` of a change, answered the same way |
 | Comment | `Note` in reply |
+| Direct message | `Note` to one person, not public, with a `Mention` of them: a private mention to Mastodon |
 | Favourite | `Like` |
 
 - **Tag changes are sent as tags to add and tags to remove,** not as a full list. Two people tagging one post

@@ -41,6 +41,10 @@ def new_proposal() -> str:             # (id)
     return f"{base()}/proposal/{secrets.token_urlsafe(16)}"
 
 
+def new_message() -> str:              # (id)
+    return f"{base()}/message/{secrets.token_urlsafe(12)}"
+
+
 def new_activity(kind: str) -> str:    # (id)
     return f"{base()}/activities/{kind}/{secrets.token_urlsafe(12)}"
 

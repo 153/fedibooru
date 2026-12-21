@@ -36,12 +36,26 @@ def instance_actor(public_key: str) -> dict:
             "publicKey": _key(ap_id, public_key)}
 
 
+def _picture(name: str | None) -> dict | None:
+    return {"type": "Image", "mediaType": "image/webp", "url": f"{urls.base()}/logo/{name}"} if name else None
+
+
+def _link_value(value: str) -> str:
+    if re.fullmatch(r"https?://\S+", value):
+        shown = html.escape(value.split("://", 1)[1].rstrip("/"))
+        return f'<a href="{html.escape(value)}" rel="me nofollow noopener" target="_blank">{shown}</a>'
+    return html.escape(value)
+
+
 def user_actor(user: User) -> dict:
     return _without_empty({
         "id": user.ap_id, "type": "Service" if user.is_bot else "Person", "preferredUsername": user.username,
         "name": user.display_name or user.username, "summary": to_html(user.bio) or None, "url": user.url,
         "inbox": user.inbox, "outbox": f"{urls.base()}/ap/u/{user.username}/outbox", "published": iso(user.created_at),
-        "endpoints": {"sharedInbox": urls.shared_inbox()}, "publicKey": _key(user.ap_id, user.public_key_pem)})
+        "endpoints": {"sharedInbox": urls.shared_inbox()}, "publicKey": _key(user.ap_id, user.public_key_pem),
+        "icon": _picture(user.avatar), "image": _picture(user.banner),
+        "attachment": [{"type": "PropertyValue", "name": label, "value": _link_value(value)} for label, value in user.link_list] or None,
+        "manuallyApprovesFollowers": False, "discoverable": True})
 
 
 def booru_actor(booru: Booru) -> dict:

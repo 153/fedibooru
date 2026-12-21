@@ -281,12 +281,26 @@ def store_actor(db: Session, data: dict) -> User | Booru:
         user.username = name
         user.display_name = clean_line(text_of(data.get("name")), 80) or None
         user.bio = from_html(text_of(data.get("summary")), 500)
+        user.avatar, user.banner = _picture_url(data.get("icon")), _picture_url(data.get("image"))
+        user.links = json.dumps([[clean_line(text_of(a.get("name")), 30), clean_line(from_html(text_of(a.get("value")), 200), 200)]
+                                 for a in as_list(data.get("attachment")) if isinstance(a, dict) and a.get("type") == "PropertyValue"
+                                 and text_of(a.get("name")) and text_of(a.get("value"))][:4], ensure_ascii=False)
         user.url, user.inbox = _web_url(data, data.get("url")), _same_host(data, data.get("inbox"))
         user.shared_inbox, user.public_key_pem = _shared_inbox(data), _pem(data)
         user.is_bot, user.fetched_at = data["type"] != "Person", utcnow()
         db.flush()
         return user
     raise FetchError(f"{ap_id} is neither a person nor a booru")
+
+
+def _picture_url(value) -> str | None:
+    """The address of an actor's icon or image. Shown from where it is, like a remote booru's logo."""
+    if isinstance(value, list):
+        value = value[0] if value else None
+    url = text_of(value.get("url")) if isinstance(value, dict) else text_of(value)
+    url = url if isinstance(url, str) else ""
+    scheme = "https?" if settings.allow_private else "https"       # plain http only between test servers
+    return url[:1000] if re.fullmatch(scheme + r"://[^\s\"'<>]+", url or "") else None
 
 
 def find_actor(db: Session, ap_id: str) -> User | Booru | None:

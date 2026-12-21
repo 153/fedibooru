@@ -12,6 +12,11 @@ CONTEXT = [
     {
         "fb": "urn:fedibooru:ns:",
         "Hashtag": "as:Hashtag",
+        "schema": "http://schema.org#",
+        "PropertyValue": "schema:PropertyValue",
+        "value": "schema:value",
+        "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+        "discoverable": "http://joinmastodon.org/ns#discoverable",
         "sensitive": "as:sensitive",
         "postingRestrictedToMods": "https://join-lemmy.org/ns#postingRestrictedToMods",
         "commentsEnabled": "https://joinpeertube.org/ns#commentsEnabled",

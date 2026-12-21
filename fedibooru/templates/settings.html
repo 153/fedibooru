@@ -26,8 +26,7 @@
 <label class="check"><input type="checkbox" name="own_look" value="true"{% if user.own_look %} checked{% endif %}> Show every booru in my theme and colours, without their own colours and CSS</label>
 <button>Save</button></form>
 <h2>Your page</h2>
-<form method="post" action="/settings/profile" class="stack">{{ token(csrf) }}<label>Name <input name="display_name" maxlength="80" value="{{ user.display_name or '' }}"></label>
-<label>About you <textarea name="bio" rows="3" maxlength="500">{{ user.bio }}</textarea></label><button>Save</button></form>
+<p>Your name, picture, banner, links, colour, CSS and the posts shown first are on <a href="/settings/page">their own page</a>.</p>
 <h2 id="apps">Booru apps</h2>
 <p>Apps such as Grabber, gallery-dl and Hydrus can read Fedibooru as if it were Danbooru. Give them a booru's address, such as <code>{{ settings.base_url }}/b/name</code>.
   Without a key they see what visitors see. With your name and a key, they see what you've chosen to see, and can upload, tag, vote, favourite, comment and flag as you. Keep the key secret.</p>
