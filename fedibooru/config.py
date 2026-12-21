@@ -44,6 +44,9 @@ DEFAULTS: dict[str, Any] = {
     "new_account_hours": 24,      # 0: no account counts as new
     "new_limit_uploads": 10,      # per new account, in 10 minutes
     "new_limit_comments": 5,      # per new account, in 10 minutes
+    "blocked_words": "",          # refused anywhere: one a line. See filters.py
+    "held_words": "",             # uploads and comments with these wait for a moderator
+    "invites_from_members": False,  # whether people with accounts here, not new ones, can invite others
     "new_account_links": False,   # whether new accounts may put links in comments, descriptions, wiki pages and profiles
     # pages
     "posts_per_page": 42,         # a booru can choose its own
@@ -125,6 +128,9 @@ class Settings:
     new_account_hours: int
     new_limit_uploads: int
     new_limit_comments: int
+    blocked_words: str
+    held_words: str
+    invites_from_members: bool
     new_account_links: bool
     posts_per_page: int
     comments_per_page: int

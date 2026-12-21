@@ -48,6 +48,8 @@ def create(db: Session, user: User, name: str, title: str, description: str = ""
         raise ServiceError("Only admins can start boorus on this server.", 403)
     if not valid_name(name):
         raise ServiceError("A booru's name is 2 to 32 characters: a-z, 0-9 and _.")
+    from .filters import refuse
+    refuse(db, user, None, name.replace("_", " "), title, description, queue=False)
     check_name_free(db, name)
     recent = db.scalar(select(func.count()).select_from(LogEntry).join(Booru, LogEntry.booru_id == Booru.id).where(
         LogEntry.user_id == user.id, LogEntry.action == STARTED, LogEntry.created_at > utcnow() - timedelta(days=1))) or 0
@@ -110,7 +112,7 @@ SWITCHES = {"uploads_paused": "pause uploads and tag changes", "comments_paused"
             "hold_all": "hold everything for review"}
 
 
-def set_switches(db: Session, user: User, booru: Booru, notice: str, **switches: bool) -> list[str]:
+def set_switches(db: Session, user: User, booru: Booru, notice: str, blocked_words: str | None = None, **switches: bool) -> list[str]:
     """The booru's emergency switches. Returns what changed, as words for the log."""
     must_moderate(db, user, booru)
     changed = [("turned on: " if on else "turned off: ") + SWITCHES[key] for key, on in switches.items()
@@ -118,6 +120,13 @@ def set_switches(db: Session, user: User, booru: Booru, notice: str, **switches:
     notice = clean_line(notice, 300)
     if notice != booru.notice:
         changed.append(f"set the notice to “{notice}”" if notice else "took the notice down")
+    if blocked_words is not None:
+        from .filters import entries
+        words = "\n".join(dict.fromkeys(entries(clean_text(blocked_words, 20_000))))
+        old, new = set(entries(booru.blocked_words)), set(entries(words))
+        if old != new:
+            changed.append(f"blocked words: {len(new - old)} added, {len(old - new)} taken off")
+        booru.blocked_words = words
     for key, on in switches.items():
         if key in SWITCHES:
             setattr(booru, key, bool(on))
@@ -149,7 +158,8 @@ def delete_booru(db: Session, user: User, booru: Booru) -> None:
 def role(db: Session, booru: Booru, user: User | None) -> str | None:
     if user is None:
         return None
-    return db.scalar(select(Role.role).where(Role.booru_id == booru.id, Role.user_id == user.id))
+    row = db.scalar(select(Role).where(Role.booru_id == booru.id, Role.user_id == user.id))
+    return None if row is None or row.over else row.role
 
 
 def moderates(db: Session, user: User | None, booru: Booru) -> bool:
@@ -175,6 +185,10 @@ def held_back(db: Session, user: User, booru: Booru) -> bool:
         return False
     if booru.hold_all:
         return True
+    if not user.local:
+        from .ap.remote import is_limited
+        if is_limited(db, user.domain):
+            return True
     days = settings.hold_new_days
     return bool(days) and not user.is_admin and user.created_at > utcnow() - timedelta(days=days)
 
@@ -224,7 +238,8 @@ def may_take_part(db: Session, user: User, booru: Booru) -> None:
     if user.suspended or user.deleted:
         raise ServiceError("This account is suspended.", 403)
     if role(db, booru, user) == "banned":
-        raise ServiceError("This account is banned from this booru.", 403)
+        until = db.scalar(select(Role.until).where(Role.booru_id == booru.id, Role.user_id == user.id))
+        raise ServiceError("This account is banned from this booru" + (f" until {until:%Y-%m-%d %H:%M} UTC." if until else "."), 403)
     if settings.read_only and not user.is_admin and not moderates(db, user, booru):
         raise ServiceError(read_only_message(), 503)
 
@@ -239,10 +254,14 @@ def may_upload(db: Session, user: User, booru: Booru) -> None:
         raise ServiceError("Uploads and tag changes are paused in this booru for now." + (f" {booru.notice}" if booru.notice else ""), 503)
 
 
-def set_role(db: Session, user: User, booru: Booru, who: User, new: str) -> None:
+def set_role(db: Session, user: User, booru: Booru, who: User, new: str, days: int = 0) -> None:
+    """`days`: for a ban, how long, if it should end by itself; 0: until a moderator lifts it."""
     must_moderate(db, user, booru)
     if new and new not in ROLES:
         raise ServiceError("That isn't one of the choices.")
+    if not 0 <= days <= 3650:
+        raise ServiceError("Give a number of days up to 3,650, or 0 for no end.")
+    days = days if new == "banned" else 0
     if new == "moderator" and not who.local:
         raise ServiceError("A moderator needs an account on this server.")
     row = db.scalar(select(Role).where(Role.booru_id == booru.id, Role.user_id == who.id))
@@ -250,19 +269,22 @@ def set_role(db: Session, user: User, booru: Booru, who: User, new: str) -> None
         others = db.scalar(select(Role.id).where(Role.booru_id == booru.id, Role.role == "moderator", Role.user_id != who.id))
         if others is None:
             raise ServiceError("A booru needs a moderator. Add another one first.")
+    until = utcnow() + timedelta(days=days) if days else None
     if row is None and new:
-        db.add(Role(booru_id=booru.id, user_id=who.id, role=new))
+        db.add(Role(booru_id=booru.id, user_id=who.id, role=new, until=until))
     elif row is not None and new:
-        row.role = new
+        row.role, row.until = new, until
     elif row is not None:
         db.delete(row)
-    log(db, booru, user, f"made {who.handle} {ROLES[new].lower()}" if new else f"took away {who.handle}'s role")
+    log(db, booru, user, (f"made {who.handle} {ROLES[new].lower()}" + (f" for {days} day{'s' if days != 1 else ''}" if days else ""))
+        if new else f"took away {who.handle}'s role")
     db.commit()
 
 
 def people(db: Session, booru: Booru) -> list[Role]:
     order = list(ROLES)
-    return sorted(db.scalars(select(Role).where(Role.booru_id == booru.id)), key=lambda r: (order.index(r.role), r.user.username))
+    return sorted((r for r in db.scalars(select(Role).where(Role.booru_id == booru.id)) if not r.over),
+                  key=lambda r: (order.index(r.role), r.user.username))
 
 
 # ---- following ------------------------------------------------------------------------------------------
@@ -306,8 +328,12 @@ def followed(db: Session, user: User | None) -> list[Booru]:
 
 
 def directory(db: Session, local: bool) -> list[Booru]:
-    return list(db.scalars(select(Booru).where(Booru.local.is_(local), Booru.deleted.is_(False), Booru.listed)
-                           .order_by(Booru.post_count.desc(), Booru.name).limit(200)))
+    found = db.scalars(select(Booru).where(Booru.local.is_(local), Booru.deleted.is_(False), Booru.listed)
+                       .order_by(Booru.post_count.desc(), Booru.name).limit(200))
+    if local:
+        return list(found)
+    from .ap.remote import is_limited
+    return [b for b in found if not is_limited(db, b.domain)]
 
 
 # ---- the post counter on a booru's front page ---------------------------------------------------------------

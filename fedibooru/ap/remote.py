@@ -70,10 +70,22 @@ def _retried(work):
 # ---- safety ----------------------------------------------------------------------------------
 
 
-def is_blocked(db: Session, url_or_domain: str) -> bool:
+def server_level(db: Session, url_or_domain: str) -> str | None:
+    """"block", "limit", or None for a server that's neither. A rule for a server covers its subdomains too."""
     host = url_or_domain if "://" not in url_or_domain else urls.host_of(url_or_domain)
     host = host.lower().split(":")[0]
-    return any(host == d or host.endswith("." + d) for d in db.scalars(select(BlockedServer.domain)))
+    levels = {level for d, level in db.execute(select(BlockedServer.domain, BlockedServer.level))
+              if host == d or host.endswith("." + d)}
+    return "block" if "block" in levels else "limit" if levels else None
+
+
+def is_blocked(db: Session, url_or_domain: str) -> bool:
+    return server_level(db, url_or_domain) == "block"
+
+
+def is_limited(db: Session, url_or_domain: str) -> bool:
+    """Everything from a limited server waits for a moderator, and its boorus aren't listed here."""
+    return server_level(db, url_or_domain) == "limit"
 
 
 def _check_url(request: httpx.Request) -> None:

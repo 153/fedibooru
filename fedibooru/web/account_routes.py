@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy import func, select
@@ -27,12 +27,14 @@ def back_to(path: str | None) -> RedirectResponse:
 
 
 @router.get("/register")
-def register_page(request: Request, user: User | None = Depends(current_user)):
+def register_page(request: Request, invite: str = "", user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    from .. import invites
     if user:
         return back_to("/")
     if settings.captcha:
         request.session["captcha"] = captcha.new_challenge()
-    return render(request, "register.html", user)
+    found = invites.find(db, invite) if invite else None
+    return render(request, "register.html", user, invite=found, bad_invite=bool(invite) and found is None)
 
 
 @router.get("/captcha.png")
@@ -45,12 +47,17 @@ def captcha_image(request: Request):
 
 @router.post("/register", dependencies=FORM)
 def register(request: Request, username: str = Form(""), password: str = Form(""), answer: str = Form(""),
-             agree: bool = Form(False), db: Session = Depends(get_db)):
+             agree: bool = Form(False), invite: str = Form(""), db: Session = Depends(get_db)):
+    from .. import invites
+    found = invites.find(db, invite) if invite else None
+
     def again(message: str, status: int = 400):
         if settings.captcha:
             request.session["captcha"] = captcha.new_challenge()
-        return render(request, "register.html", None, status=status, problem=message, username=username)
-    if not settings.open_signups:
+        return render(request, "register.html", None, status=status, problem=message, username=username, invite=found)
+    if invite and found is None:
+        raise ServiceError("That invite has been used up, has run out, or was taken back.", 403)
+    if not settings.open_signups and found is None:
         raise ServiceError("This server doesn't take new accounts at the moment.", 403)
     if not agree:
         return again("Agree to the rules first.")
@@ -59,8 +66,11 @@ def register(request: Request, username: str = Form(""), password: str = Form(""
     if wait := ratelimit.signups.wait((address(request),)):
         raise ServiceError(f"There were many sign-ups from your network. Try again in {ratelimit.minutes(wait)}.", 429, wait)
     try:
-        user = accounts.register(db, username, password)
+        if found is not None and not invites.use(db, found):
+            raise ServiceError("That invite has just been used up.", 403)
+        user = accounts.register(db, username, password, found.id if found else None)
     except ServiceError as e:
+        db.rollback()
         return again(e.message, e.status)
     ratelimit.signups.count((address(request),))
     start_session(request, user)
@@ -267,6 +277,45 @@ def admin_cleanup(request: Request, who: str = "", reason: str = Form(""), ban_f
     return back_to("/admin/people")
 
 
+@router.get("/invites")
+def invites_page(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    from .. import invites
+    mine = invites.of(db, user, everyone=user.is_admin)
+    return render(request, "invites.html", user, invites=mine, may=invites.may_invite(user),
+                  joined=invites.joined(db, [i.id for i in mine]), usable=invites.usable)
+
+
+@router.post("/invites", dependencies=FORM)
+def invites_act(request: Request, uses: int = Form(1), days: int = Form(7), revoke: int = Form(0),
+                user: User = Depends(require_user), db: Session = Depends(get_db)):
+    from .. import invites
+    from ..models import Invite
+    if revoke:
+        invite = db.get(Invite, revoke)
+        if invite is None:
+            raise ServiceError("There's no such invite.", 404)
+        invites.revoke(db, user, invite)
+        flash(request, "Taken back. The link no longer works.")
+    else:
+        invite = invites.make(db, user, uses, days)
+        flash(request, "Here's a new invite link. Copy it from the list below and send it to whoever it's for.")
+    return back_to("/invites")
+
+
+@router.get("/admin/banned-files")
+def admin_banned_files(request: Request, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    from .. import bans
+    return render(request, "banned_files.html", user, booru=None, rows=bans.listed(db, None))
+
+
+@router.post("/admin/banned-files", dependencies=FORM)
+def admin_ban_file(request: Request, picture: UploadFile | None = File(None), sha256: str = Form(""), reason: str = Form(""),
+                   lift: int = Form(0), user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    from .routes import ban_or_lift
+    flash(request, ban_or_lift(db, user, None, picture, sha256, reason, lift))
+    return back_to("/admin/banned-files")
+
+
 @router.get("/admin/people")
 def admin_people(request: Request, where: str = "here", user: User = Depends(require_admin), db: Session = Depends(get_db)):
     """The newest accounts, with how much each has posted here: a wave of spam stands out."""
@@ -282,12 +331,14 @@ def admin_people(request: Request, where: str = "here", user: User = Depends(req
                            .group_by(Post.uploader_id)).all())
     talk = dict(db.execute(select(Comment.author_id, func.count()).join(Post, Comment.post_id == Post.id).where(
         Comment.author_id.in_(ids), Post.booru_id.in_(local), Comment.status.in_(("shown", "held"))).group_by(Comment.author_id)).all())
-    return render(request, "people.html", user, people=people, here=here, uploads=uploads, held=held, talk=talk)
+    from ..models import Invite
+    inviters = {i.id: i.user for i in db.scalars(select(Invite).where(Invite.id.in_({p.invite_id for p in people if p.invite_id})))}
+    return render(request, "people.html", user, people=people, here=here, uploads=uploads, held=held, talk=talk, inviters=inviters)
 
 
 @router.post("/admin/people", dependencies=FORM)
 def admin_people_act(request: Request, action: str = Form(""), who: list[str] = Form([]), reason: str = Form(""),
-                     confirmed: bool = Form(False), user: User = Depends(require_admin), db: Session = Depends(get_db)):
+                     confirmed: bool = Form(False), days: int = Form(0), user: User = Depends(require_admin), db: Session = Depends(get_db)):
     from .. import cleanup
     people = [p for p in (accounts.find_handle(db, w) for w in dict.fromkeys(who[:200])) if p is not None and not p.deleted]
     if not people:
@@ -296,8 +347,8 @@ def admin_people_act(request: Request, action: str = Form(""), who: list[str] = 
     if action in ("suspend", "restore"):
         done = 0
         for person in people:
-            if person.id != user.id and not (person.local and person.is_admin) and person.suspended != (action == "suspend"):
-                accounts.suspend(db, user, person, action == "suspend")
+            if person.id != user.id and not (person.local and person.is_admin) and (action == "suspend" or person.suspended):
+                accounts.suspend(db, user, person, action == "suspend", days)
                 done += 1
         flash(request, f"{'Suspended' if action == 'suspend' else 'Lifted the suspension of'} {many(done, 'account', 'accounts')}.")
         return back_to("/admin/people")
@@ -339,15 +390,15 @@ def admin_forbidden(request: Request, forbidden: str = Form(""), defaults: bool 
 
 
 @router.post("/admin/person", dependencies=FORM)
-def admin_person(request: Request, who: str = Form(""), action: str = Form(""), user: User = Depends(require_admin),
-                 db: Session = Depends(get_db)):
+def admin_person(request: Request, who: str = Form(""), action: str = Form(""), days: int = Form(0),
+                 user: User = Depends(require_admin), db: Session = Depends(get_db)):
     person = accounts.find_handle(db, who)
     if person is None or person.deleted:
         raise ServiceError("This server doesn't know anyone by that name.", 404)
     if action == "cleanup":
         return back_to(f"/admin/cleanup?who={quote(person.username + '@' + person.domain)}")
     if action in ("suspend", "restore"):
-        accounts.suspend(db, user, person, action == "suspend")
+        accounts.suspend(db, user, person, action == "suspend", days)
     elif action == "admin" and person.local:
         person.is_admin = True
         boorus.log(db, None, user, f"made {person.handle} an admin")
@@ -361,22 +412,31 @@ def admin_server(request: Request, domain: str = Form(""), action: str = Form("b
                  db: Session = Depends(get_db)):
     domain = domain.strip().lower()
     row = db.get(BlockedServer, domain)
-    if action == "block":
+    theirs = [b for b in db.scalars(select(Booru).where(Booru.local.is_(False)))
+              if b.domain.split(":")[0] == domain or b.domain.split(":")[0].endswith(f".{domain}")]
+    if action in ("block", "limit"):
         if not DOMAIN_RE.fullmatch(domain) or domain == settings.domain:
             raise ServiceError("Give the server's name, like example.com.")
+        if row is not None and row.level == action:
+            flash(request, "It already was.")
+            return back_to("/admin#servers")
         if row is None:
-            db.add(BlockedServer(domain=domain))
-            for booru in db.scalars(select(Booru).where(Booru.local.is_(False))):
-                if booru.domain.split(":")[0] == domain or booru.domain.split(":")[0].endswith(f".{domain}"):
-                    booru.deleted = True            # out of sight. Its details are fetched again if it's unblocked
-                    booru.fetched_at = None
-            boorus.log(db, None, user, f"blocked the server {domain}")
+            row = BlockedServer(domain=domain, level=action)
+            db.add(row)
+        was, row.level = row.level, action
+        for booru in theirs:
+            if action == "block":
+                booru.deleted = True            # out of sight. Its details are fetched again if it's unblocked
+            booru.fetched_at = None
+        boorus.log(db, None, user, f"{'blocked' if action == 'block' else 'limited'} the server {domain}")
     elif row is not None:
         db.delete(row)
-        boorus.log(db, None, user, f"unblocked the server {domain}")
+        for booru in theirs:
+            booru.fetched_at = None
+        boorus.log(db, None, user, f"{'unblocked' if row.level == 'block' else 'stopped limiting'} the server {domain}")
     db.commit()
     flash(request, "Done.")
-    return back_to("/admin")
+    return back_to("/admin#servers")
 
 
 @router.get("/log")

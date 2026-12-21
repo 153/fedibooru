@@ -49,6 +49,7 @@
         {% if booru %}<a href="/reports">Queue{% if duties %} ({{ duties }}){% endif %}</a>{% endif %}
         <a href="/sent">Sent to other servers</a>
         <a href="/settings">Settings</a>
+        {% if user.is_admin or settings.invites_from_members %}<a href="/invites">Invite someone</a>{% endif %}
         {% if booru %}<hr><a href="/">{{ settings.name }}</a><a href="/boorus">Other boorus</a><a href="/posts">Posts from every booru</a>{% endif %}
         <a href="/new-booru">Start a booru</a>
         {% if user.is_admin %}<a href="/admin">Admin</a>{% endif %}

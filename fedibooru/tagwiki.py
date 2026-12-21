@@ -6,7 +6,7 @@ from __future__ import annotations
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import boorus, ratelimit, tags
+from . import boorus, filters, ratelimit, tags
 from .errors import ServiceError
 from .models import Booru, PostTag, Tag, TagWiki, User
 from .text import clean_text
@@ -40,6 +40,7 @@ def write(db: Session, user: User, booru: Booru, name: str, text: str, note: str
     text = clean_text(text, MOST)
     now = page(db, booru, name)
     boorus.check_links(db, user, booru, text, before=now.text if now else "")
+    filters.refuse(db, user, booru, text, queue=False, before=now.text if now else "")
     if (now.text if now else "") == text:
         return False
     if not boorus.moderates(db, user, booru):

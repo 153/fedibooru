@@ -13,7 +13,7 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import accounts, boorus, comments, files, posts, ratelimit, tags, urls
+from .. import accounts, boorus, comments, files, filters, posts, ratelimit, tags, urls
 from ..errors import ServiceError
 from ..models import Booru, Comment, Follow, Post, Proposal, Report, User, utcnow
 from ..text import clean_text, clean_url, from_html
@@ -258,6 +258,8 @@ def _on_create(db: Session, activity: dict, signer: User) -> None:
         raise Ignored("it isn't public")
     try:
         comments.check(db, signer, post)
+        filters.refuse(db, signer, post.booru, text_of(obj.get("content")), text_of(obj.get("source", {}).get("content")
+                                                                                     if isinstance(obj.get("source"), dict) else ""))
         if not ours and post.booru.comment_policy != "anyone":
             raise ServiceError("Comments from other software are turned off in this booru.")
         if not ratelimit.comments.allow((signer.id,)):

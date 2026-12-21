@@ -1,5 +1,6 @@
 """One server, through its pages."""
 
+import hashlib
 import io
 import itertools
 import re
@@ -1124,3 +1125,128 @@ def test_bulk_review_and_flags(ann, bob, guest):
     ann.post(f"/b/{b}/flags", page=f"/b/{b}/flags", action="keep", post=["1"])
     ann.post(f"/b/{b}/flags", page=f"/b/{b}/flags", action="remove", post=["2"])
     assert found(b, "") == [1] and found(b, "status:flagged") == []
+
+
+def test_word_filters(admin, ann, bob, guest):
+    b = ann.booru(policy="anyone")
+    ann.upload(b, "cat")
+    try:
+        admin.post("/admin/settings/filters", page="/admin", blocked_words="pills\nspam.example", held_words="casino*")
+        assert "blocked words: 2 added, 0 taken off" in guest.get("/log") and "spam.example" not in guest.get("/log")
+        refused = bob.post(f"/b/{b}/1/comment", text="Cheap PILLS here")
+        assert refused.status_code == 422 and "isn&#39;t allowed here" in refused.text
+        assert bob.post(f"/b/{b}/1/comment", text="go to https://www.spam.example/x").status_code == 422
+        assert bob.post(f"/b/{b}/1/comment", text="spills happen").status_code == 303
+        bob.upload(b, "pills", status=422)
+        assert bob.post("/settings/profile", page="/settings", display_name="Bob", bio="see spam.example").status_code == 422
+        bob.post(f"/b/{b}/1/comment", text="Best casinos online")
+        assert "Best casinos" not in guest.get(f"/b/{b}/1") and "Best casinos" in ann.get(f"/b/{b}/review")
+        bob.upload(b, "casino_royale")
+        assert found(b, "casino_royale") == [] and "casino royale" in ann.get(f"/b/{b}/review")
+        assert ann.post(f"/b/{b}/1/comment", text="pills are banned here").status_code == 303     # a moderator
+        ann.post(f"/b/{b}/switches", page=f"/b/{b}/settings", notice="", blocked_words="frogs, toads")
+        assert bob.post(f"/b/{b}/1/comment", text="FROGS!").status_code == 422
+        assert "frogs" in ann.get(f"/b/{b}/settings")
+    finally:
+        admin.post("/admin/settings/filters", page="/admin", action="reset")
+
+
+def test_invites(admin, ann, guest):
+    from fedibooru.config import settings
+    try:
+        admin.post("/admin/settings/emergency", page="/admin", **{**EMERGENCY_OFF, "open_signups": ""})
+        assert not settings.open_signups
+        assert "doesn't take new accounts" in guest.get("/register")
+        assert ann.post("/invites", page="/settings", uses="1").status_code == 403       # only admins, for now
+        admin.post("/invites", page="/invites", uses="2", days="7")
+        code = re.search(r"/register\?invite=([\w-]+)", admin.get("/invites")).group(1)
+        names = []
+        for n in range(3):
+            c = TestClient(app, follow_redirects=False)
+            page = c.get(f"/register?invite={code}").text
+            name = f"invited{next(_n)}"
+            r = c.post("/register", data={"csrf": csrf_of(page), "username": name, "password": "correct horse",
+                                          "agree": "true", "invite": code})
+            if n < 2:
+                assert "root_person invited you" in page and r.status_code == 303, r.text[-500:]
+                names.append(name)
+            else:
+                assert r.status_code == 403 and "used up" in r.text
+        people = admin.get("/admin/people")
+        assert all(n in people for n in names) and people.count(">root_person</a>") >= 2
+        assert "2 of 2" in admin.get("/invites")
+        admin.post("/admin/settings/joining", page="/admin", captcha="", booru_creation="members", boorus_per_day="5",
+                   invites_from_members="true")
+        ann.post("/invites", page="/invites", uses="50", days="0")
+        mine = ann.get("/invites")
+        assert "0 of 1" in mine and "no end" not in mine                              # one person, and it ends
+        invite_id = re.search(r'name="revoke" value="(\d+)"', mine).group(1)
+        ann.post("/invites", page="/invites", revoke=invite_id)
+        assert "taken back" in ann.get("/invites")
+    finally:
+        admin.post("/admin/settings/emergency", page="/admin", action="reset")
+        admin.post("/admin/settings/joining", page="/admin", action="reset")
+
+
+def test_limited_and_blocked_servers(admin, ann, guest):
+    from fedibooru import boorus
+    from fedibooru.models import BlockedServer
+    b = ann.booru()
+    admin.post("/admin/server", page="/admin", domain="spam.example", action="limit")
+    assert "limited" in admin.get("/admin") and "limited the server spam.example" in guest.get("/log")
+    with SessionLocal() as db:
+        someone = User(username="far", domain="sub.spam.example", local=False, ap_id="https://sub.spam.example/u/far")
+        db.add(someone)
+        db.commit()
+        booru = db.scalar(select(Booru).where(Booru.name == b))
+        assert boorus.held_back(db, someone, booru)
+        from fedibooru.ap.remote import is_blocked
+        assert not is_blocked(db, "https://spam.example/inbox")
+    admin.post("/admin/server", page="/admin", domain="spam.example", action="block")
+    with SessionLocal() as db:
+        assert db.get(BlockedServer, "spam.example").level == "block" and is_blocked(db, "https://spam.example/inbox")
+    admin.post("/admin/server", page="/admin", domain="spam.example", action="unblock")
+    with SessionLocal() as db:
+        assert db.get(BlockedServer, "spam.example") is None and not boorus.held_back(db, db.scalar(select(User).where(User.username == "far")), booru)
+
+
+def test_timed_bans_and_suspensions(admin, ann, bob):
+    from datetime import timedelta
+    from fedibooru.models import Role, utcnow
+    b = ann.booru()
+    ann.post(f"/b/{b}/role", page=f"/b/{b}/settings", who=bob.name, role="banned", days="1")
+    assert "until" in ann.get(f"/b/{b}/settings")
+    assert "banned from this booru until" in bob.upload(b, "x", status=403)
+    with SessionLocal() as db:
+        db.scalar(select(Role).where(Role.role == "banned", Role.user_id == db.scalar(select(User.id).where(User.username == bob.name)))).until = utcnow() - timedelta(seconds=1)
+        db.commit()
+    bob.upload(b, "x")
+    assert bob.name not in ann.get(f"/b/{b}/settings").split('id="people"')[1].split("</ul>")[0]
+    admin.post("/admin/person", page="/admin", who=bob.name, action="suspend", days="7")
+    assert bob.c.get("/settings").status_code == 303                                  # logged out while suspended
+    assert "suspended " + bob.name + " for 7 days" in admin.get("/log")
+    assert "suspended until" in bob.post("/login", page="/login", username=bob.name, password="correct horse").text
+    with SessionLocal() as db:
+        db.scalar(select(User).where(User.username == bob.name)).suspended_until = utcnow() - timedelta(seconds=1)
+        db.commit()
+    assert bob.post("/login", page="/login", username=bob.name, password="correct horse").status_code == 303   # over by itself
+    assert bob.c.get("/settings").status_code == 200
+
+
+def test_banned_files(admin, ann, bob):
+    b = ann.booru()
+    data = picture()
+    assert bob.get(f"/b/{b}/banned-files", status=403)
+    ann.post(f"/b/{b}/banned-files", page=f"/b/{b}/banned-files", files={"picture": ("x.png", data, "image/png")}, reason="Spam picture")
+    page = ann.get(f"/b/{b}/banned-files")
+    assert "Spam picture" in page and hashlib.sha256(data).hexdigest()[:16] in page
+    assert "can&#39;t be posted again" in bob.upload(b, "x", data=data, status=403)
+    other = ann.booru()
+    bob.upload(other, "x", data=data)                                                # only that booru
+    ban_id = re.search(r'name="lift" value="(\d+)"', page).group(1)
+    ann.post(f"/b/{b}/banned-files", page=f"/b/{b}/banned-files", lift=ban_id)
+    bob.upload(b, "x", data=data)
+    assert ann.post(f"/b/{b}/banned-files", page=f"/b/{b}/banned-files", sha256="nothex").status_code == 400
+    admin.post("/admin/banned-files", page="/admin/banned-files", sha256=hashlib.sha256(data).hexdigest())
+    assert "everywhere" in admin.get("/admin/banned-files")
+    bob.upload(ann.booru(), "x", data=data, status=403)

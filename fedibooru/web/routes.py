@@ -633,13 +633,42 @@ def booru_settings(request: Request, handle: str, title: str = Form(""), descrip
 
 @router.post("/b/{handle}/switches", dependencies=FORM)
 def booru_switches(request: Request, handle: str, uploads_paused: bool = Form(False), comments_paused: bool = Form(False),
-                   hold_all: bool = Form(False), notice: str = Form(""), user: User = Depends(require_user),
-                   db: Session = Depends(get_db)):
+                   hold_all: bool = Form(False), notice: str = Form(""), blocked_words: str | None = Form(None),
+                   user: User = Depends(require_user), db: Session = Depends(get_db)):
     booru = moderated(request, db, user, handle)
-    changed = boorus.set_switches(db, user, booru, notice, uploads_paused=uploads_paused, comments_paused=comments_paused,
+    changed = boorus.set_switches(db, user, booru, notice, blocked_words, uploads_paused=uploads_paused, comments_paused=comments_paused,
                                   hold_all=hold_all)
     flash(request, "Saved." if changed else "Nothing changed.")
     return go(f"{booru.path}/settings#emergency")
+
+
+@router.get("/b/{handle}/banned-files")
+def booru_banned_files(request: Request, handle: str, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    from .. import bans
+    booru = moderated(request, db, user, handle)
+    return render(request, "banned_files.html", user, booru=booru, rows=bans.listed(db, booru))
+
+
+@router.post("/b/{handle}/banned-files", dependencies=FORM)
+def booru_ban_file(request: Request, handle: str, picture: UploadFile | None = File(None), sha256: str = Form(""),
+                   reason: str = Form(""), lift: int = Form(0), user: User = Depends(require_user), db: Session = Depends(get_db)):
+    booru = moderated(request, db, user, handle)
+    flash(request, ban_or_lift(db, user, booru, picture, sha256, reason, lift))
+    return go(f"{booru.path}/banned-files")
+
+
+def ban_or_lift(db: Session, user: User, booru: Booru | None, picture: UploadFile | None, sha256: str, reason: str, lift: int) -> str:
+    from .. import bans
+    from ..models import BannedFile
+    if lift:
+        row = db.get(BannedFile, lift)
+        if row is None or row.booru_id != (booru.id if booru else row.booru_id):
+            raise ServiceError("There's no such ban.", 404)
+        bans.lift(db, user, row)
+        return "Lifted. That picture can be posted again."
+    data = picture.file.read(settings.upload_max_bytes + 1) if picture and picture.filename else None
+    bans.add(db, user, booru, data, sha256, reason)
+    return "Banned. Posts that already have it stay until they're removed."
 
 
 @router.get("/b/{handle}/cleanup")
@@ -670,12 +699,12 @@ def _someone(db: Session, who: str) -> User:
 
 
 @router.post("/b/{handle}/role", dependencies=FORM)
-def set_role(request: Request, handle: str, who: str = Form(""), role: str = Form(""), user: User = Depends(require_user),
-             db: Session = Depends(get_db)):
+def set_role(request: Request, handle: str, who: str = Form(""), role: str = Form(""), days: int = Form(0),
+             user: User = Depends(require_user), db: Session = Depends(get_db)):
     booru, person = moderated(request, db, user, handle), find_handle(db, who)
     if person is None or person.deleted:
         raise ServiceError("This server doesn't know anyone by that name.", 404)
-    boorus.set_role(db, user, booru, person, role)
+    boorus.set_role(db, user, booru, person, role, days)
     flash(request, "Saved.")
     return go(f"{booru.path}/settings#people")
 

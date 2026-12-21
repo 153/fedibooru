@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from . import urls
 from .config import RATINGS, settings
 from .errors import ServiceError
-from .models import Booru, Follow, KeyValue, Role, User
+from .models import Booru, Follow, KeyValue, Role, User, utcnow
 from .security import generate_keypair, hash_password, valid_name, verify_password
 from .tags import clean_name
 from .text import clean_line, clean_text
@@ -54,7 +56,7 @@ def _check_password(password: str, name: str = "") -> None:
         raise ServiceError("That password is too long.")
 
 
-def register(db: Session, name: str, password: str) -> User:
+def register(db: Session, name: str, password: str, invite_id: int | None = None) -> User:
     name = name.strip().lower()
     if not valid_name(name):
         raise ServiceError("A username is 2 to 32 characters: a-z, 0-9 and _.")
@@ -62,6 +64,7 @@ def register(db: Session, name: str, password: str) -> User:
     check_name_free(db, name)
     first = not db.scalar(select(func.count()).select_from(User).where(User.local, User.is_bot.is_(False)))
     user = _new_user(name, is_admin=first, password_hash=hash_password(password))
+    user.invite_id = invite_id
     db.add(user)
     db.commit()
     return user
@@ -93,7 +96,8 @@ def log_in(db: Session, name: str, password: str) -> User | None:
     if user is None or user.deleted or not verify_password(password, user.password_hash):
         return None
     if user.suspended:
-        raise ServiceError("This account is suspended.", 403)
+        raise ServiceError("This account is suspended" + (f" until {user.suspended_until:%Y-%m-%d %H:%M} UTC."
+                                                           if user.suspended_until else "."), 403)
     return user
 
 
@@ -113,6 +117,8 @@ def change_password(db: Session, user: User, old: str, new: str) -> None:
 def update_profile(db: Session, user: User, display_name: str, bio: str) -> None:
     from .boorus import check_links
     check_links(db, user, None, display_name, bio, before=f"{user.display_name or ''} {user.bio or ''}")
+    from .filters import refuse
+    refuse(db, user, None, display_name, bio, queue=False, before=f"{user.display_name or ''} {user.bio or ''}")
     user.display_name, user.bio = clean_line(display_name, 80) or None, clean_text(bio, 500)
     db.commit()
 
@@ -127,14 +133,19 @@ def choose_what_to_see(db: Session, user: User, rating: str, adult: bool, hidden
     db.commit()
 
 
-def suspend(db: Session, admin: User, who: User, suspended: bool) -> None:
+def suspend(db: Session, admin: User, who: User, suspended: bool, days: int = 0) -> None:
+    """`days`: how long, if it should end by itself; 0: until an admin lifts it."""
     from . import boorus
     if not admin.is_admin:
         raise ServiceError("Only admins can do that.", 403)
-    if who.is_admin and suspended:
+    if who.is_admin and who.local and suspended:
         raise ServiceError("An admin can't be suspended.")
+    if not 0 <= days <= 3650:
+        raise ServiceError("Give a number of days up to 3,650, or 0 for no end.")
     who.suspended = suspended
-    boorus.log(db, None, admin, f"{'suspended' if suspended else 'lifted the suspension of'} {who.handle}")
+    who.suspended_until = utcnow() + timedelta(days=days) if suspended and days else None
+    boorus.log(db, None, admin, f"suspended {who.handle}" + (f" for {days} day{'s' if days != 1 else ''}" if days else "")
+               if suspended else f"lifted the suspension of {who.handle}")
     db.commit()
 
 

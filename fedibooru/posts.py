@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from . import boorus, files, ratelimit, tags, urls
+from . import boorus, files, filters, ratelimit, tags, urls
 from .config import RATINGS, settings
 from .errors import ServiceError
 from .models import BannedFile, Booru, Comment, Favourite, Flag, Post, PostTag, Proposal, Report, TagChange, User, Vote, utcnow
@@ -83,6 +83,7 @@ def upload(db: Session, user: User, booru: Booru, data: bytes, tag_text: str, ra
     _check_rating(booru, rating)
     names = tags.parse(tag_text) or {tags.UNTAGGED: None}
     boorus.check_links(db, user, booru, description)
+    filters.refuse(db, user, booru, tag_text, source, description)
     new = boorus.is_new(user) and not boorus.moderates(db, user, booru)
     if wait := ratelimit.uploads.wait((user.id,)) or (new and ratelimit.new_uploads.wait((user.id,))):
         raise ServiceError(f"That's many uploads in a short time. Try again in {ratelimit.minutes(wait)}.", 429, wait)
@@ -131,9 +132,10 @@ def add(db: Session, user: User, booru: Booru, picture: files.Picture, names: di
     post.booru, post.uploader = booru, user
     db.add(post)
     db.flush()
+    filters.refuse(db, user, booru, " ".join(names), source, description)
     added = tags.put(db, post, names, retype=boorus.moderates(db, user, booru))
     db.add(TagChange(post_id=post.id, user_id=user.id, added=" ".join(added), note=f"uploaded, rated {rating}"))
-    if boorus.known(db, user, booru):
+    if boorus.known(db, user, booru) and not filters.holds(db, user, booru, " ".join(names), source, description):
         _go_live(db, post)
     db.flush()
     return post
@@ -231,6 +233,8 @@ def apply(db: Session, user: User, post: Post, put: dict[str, str | None], take:
     if post.tags_locked and not moderator:
         raise ServiceError("A moderator has locked this post's tags.", 403)
     tags.check(put)
+    filters.refuse(db, user, post.booru, " ".join(put), source or "", description or "", queue=False,
+                   before=" ".join([post.source, post.description]))
     notes = []
     if rating is not None and rating != post.rating:
         _check_rating(post.booru, rating)
@@ -426,7 +430,8 @@ def remove(db: Session, user: User, post: Post, reason: str = "", ban: str = "",
     if ban and (not user.is_admin or ban != "server"):
         ban = "booru"
     if ban and not is_banned(db, post.sha256, None if ban == "server" else booru):
-        db.add(BannedFile(sha256=post.sha256, booru_id=None if ban == "server" else booru.id))
+        db.add(BannedFile(sha256=post.sha256, booru_id=None if ban == "server" else booru.id, user_id=user.id, post_id=post.id,
+                          reason=clean_text(reason, 300)))
     held, reason = post.status == "held", clean_text(reason, 500)
     _remove_one(db, post, reason or ("Removed by the uploader." if post.uploader_id == user.id else "Removed by a moderator."))
     if held:

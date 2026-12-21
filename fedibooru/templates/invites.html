@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% from "macros.html" import token, person, when %}
+{% block title %}Invites{% endblock %}
+{% block content %}<h1>Invites</h1>
+<p>An invite link lets someone make an account{% if not settings.open_signups %}, even though sign-ups are closed{% endif %}.
+  Their profile doesn't say who invited them, but admins can see it.</p>
+{% if may %}<form method="post" action="/invites" class="inline-form">{{ token(csrf) }}
+  {% if user.is_admin %}<label>How many people <input type="number" name="uses" value="1" min="1" max="1000" class="short"></label>
+  <label>Works for <select name="days"><option value="1">a day</option><option value="7" selected>a week</option><option value="30">a month</option><option value="0">ever</option></select></label>
+  {% else %}<input type="hidden" name="uses" value="1"><label>Works for <select name="days"><option value="1">a day</option><option value="7" selected>a week</option><option value="30">a month</option></select></label>{% endif %}
+  <button>Make an invite link</button></form>
+{% if not user.is_admin %}<p class="meta">Each is for one person, and you can have up to 5 that nobody has used yet. If someone you invite spams, the admins will know where they came from.</p>{% endif %}
+{% else %}<p class="empty">You can't invite people at the moment.</p>{% endif %}
+{% if invites %}<h2>{{ 'Every invite on this server' if user.is_admin else 'Yours' }}</h2>
+<table class="people"><thead><tr><th>Link</th>{% if user.is_admin %}<th>By</th>{% endif %}<th>Used</th><th>Until</th><th>Who joined</th><th></th></tr></thead><tbody>
+{% for i in invites %}{% set ok = usable(i) %}<tr{% if not ok %} class="suspended"{% endif %}>
+  <td>{% if ok %}<code data-copy title="Click to copy">{{ settings.base_url }}{{ i.path }}</code>{% else %}{{ 'taken back' if i.revoked else 'used up' if i.used >= i.max_uses else 'ran out' }}{% endif %}</td>
+  {% if user.is_admin %}<td>{{ person(i.user) }}</td>{% endif %}
+  <td>{{ i.used }} of {{ i.max_uses }}</td><td>{{ i.expires_at|full_time if i.expires_at else 'no end' }}</td>
+  <td>{% for p in joined.get(i.id, []) %}{{ person(p) }}{{ ', ' if not loop.last }}{% endfor %}</td>
+  <td>{% if ok %}<form method="post" action="/invites" class="inline">{{ token(csrf) }}<button class="small plain" name="revoke" value="{{ i.id }}">Take back</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table>{% endif %}
+{% endblock %}

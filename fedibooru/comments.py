@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import boorus, ratelimit, urls
+from . import boorus, filters, ratelimit, urls
 from .config import settings
 from .errors import ServiceError
 from .models import Booru, Comment, Post, User
@@ -40,6 +40,7 @@ def write(db: Session, user: User, post: Post, text: str, reply_to: str | None =
         raise ServiceError("Write something first.")
     check(db, user, post)
     boorus.check_links(db, user, post.booru, text)
+    filters.refuse(db, user, post.booru, text)
     new = boorus.is_new(user) and not boorus.moderates(db, user, post.booru)
     if wait := ratelimit.comments.wait((user.id,)) or (new and ratelimit.new_comments.wait((user.id,))):
         raise ServiceError(f"That's many comments in a short time. Try again in {ratelimit.minutes(wait)}.", 429, wait)
@@ -64,7 +65,7 @@ def write(db: Session, user: User, post: Post, text: str, reply_to: str | None =
 def settle(db: Session, comment: Comment) -> None:
     """Show a new comment in a booru here, or have it wait. The caller commits."""
     from .ap import outbound
-    if not boorus.heard(db, comment.author, comment.post.booru):
+    if not boorus.heard(db, comment.author, comment.post.booru) or filters.holds(db, comment.author, comment.post.booru, comment.text):
         comment.status = "held"
         db.flush()
         return

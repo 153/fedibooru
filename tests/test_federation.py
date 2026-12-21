@@ -329,6 +329,12 @@ def test_what_mastodon_sees(servers, ann, eve):
     signed(eve.id, c, {"id": f"{c.base}/likes/1", "type": "Like", "actor": eve.id, "object": note["id"]}, f"{a.base}/inbox")
     assert a.post("show", 1)["fav_count"] == 1
 
+    # A booru's blocked words stop comments from elsewhere too.
+    ann.post("/b/show/switches", notice="", blocked_words="frogs")
+    frogs = {**answer, "id": f"{c.base}/comment/frogs", "content": "<p>Buy FROGS</p>"}
+    signed(eve.id, c, {**create, "id": f"{c.base}/activities/3", "object": frogs}, f"{a.base}/inbox")
+    assert "Buy FROGS" not in ann.get("/b/show/1") and not a.sql("SELECT 1 FROM comments WHERE text LIKE '%FROGS%'")
+
 
 def test_lies_are_not_believed(servers, ann, bob, eve):
     a, b, c = servers

@@ -38,7 +38,7 @@ class User(Base):
     bio: Mapped[str] = mapped_column(Text, default="")
     is_bot: Mapped[bool] = mapped_column(default=False)
     is_admin: Mapped[bool] = mapped_column(default=False)
-    suspended: Mapped[bool] = mapped_column(default=False)
+    suspended_flag: Mapped[bool] = mapped_column("suspended", default=False)   # see .suspended
     deleted: Mapped[bool] = mapped_column(default=False)
     password_hash: Mapped[str | None]
     session_version: Mapped[int] = mapped_column(default=0)
@@ -48,12 +48,25 @@ class User(Base):
     accent: Mapped[str] = mapped_column(default="", server_default="")         # six hex digits, or "": the theme's
     own_look: Mapped[bool] = mapped_column(default=False, server_default="0")  # leave out boorus' colours and CSS
     api_key_hash: Mapped[str | None]                               # SHA-256 of their key for booru apps, if they made one
+    invite_id: Mapped[int | None] = mapped_column(ForeignKey("invites.id", use_alter=True), index=True)   # how they joined
+    suspended_until: Mapped[datetime | None]                       # a suspension that ends by itself
     fetched_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
     @property
     def handle(self) -> str:
         return self.username if self.local else f"{self.username}@{self.domain}"
+
+    @property
+    def suspended(self) -> bool:
+        """Suspended now: a suspension with an end is over once it's passed."""
+        return self.suspended_flag and (self.suspended_until is None or self.suspended_until > utcnow())
+
+    @suspended.setter
+    def suspended(self, value: bool) -> None:
+        self.suspended_flag = bool(value)
+        if not value:
+            self.suspended_until = None
 
 
 class Booru(Base):
@@ -87,6 +100,7 @@ class Booru(Base):
     comments_paused: Mapped[bool] = mapped_column(default=False, server_default="0")
     hold_all: Mapped[bool] = mapped_column(default=False, server_default="0")           # everything waits for a moderator
     notice: Mapped[str] = mapped_column(Text, default="", server_default="")            # shown on its pages
+    blocked_words: Mapped[str] = mapped_column(Text, default="", server_default="")     # one a line: see filters.py
 
     @property
     def page_size(self) -> int:
@@ -150,8 +164,13 @@ class Role(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     booru_id: Mapped[int] = mapped_column(ForeignKey("boorus.id"), index=True)
     role: Mapped[str]
+    until: Mapped[datetime | None]                 # when a ban ends by itself
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     user: Mapped[User] = relationship()
+
+    @property
+    def over(self) -> bool:
+        return self.until is not None and self.until <= utcnow()
 
 
 class Post(Base):
@@ -405,12 +424,38 @@ class BannedFile(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     sha256: Mapped[str] = mapped_column(index=True)
     booru_id: Mapped[int | None] = mapped_column(ForeignKey("boorus.id"))
+    reason: Mapped[str] = mapped_column(Text, default="", server_default="")
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))      # who banned it
+    post_id: Mapped[int | None] = mapped_column(ForeignKey("posts.id"))      # the removed post it was in, if any
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    user: Mapped[User | None] = relationship()
+    booru: Mapped[Booru | None] = relationship()
+    post: Mapped[Post | None] = relationship()
+
+
+class Invite(Base):
+    """A link to make an account with while sign-ups are closed."""
+    __tablename__ = "invites"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(unique=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    max_uses: Mapped[int] = mapped_column(default=1)
+    used: Mapped[int] = mapped_column(default=0)
+    revoked: Mapped[bool] = mapped_column(default=False)
+    expires_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
+
+    @property
+    def path(self) -> str:
+        return f"/register?invite={self.code}"
 
 
 class BlockedServer(Base):
+    """A server that's blocked, or limited: see ap/remote.is_limited."""
     __tablename__ = "blocked_servers"
     domain: Mapped[str] = mapped_column(primary_key=True)
+    level: Mapped[str] = mapped_column(default="block", server_default="block")
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 

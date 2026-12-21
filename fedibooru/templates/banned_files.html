@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% from "macros.html" import token, person, when %}
+{% if booru %}{% set moderates = true %}{% endif %}
+{% block title %}Banned pictures{% if booru %} - {{ booru.title }}{% endif %}{% endblock %}
+{% block content %}<h1>Banned pictures</h1>
+<p>{% if booru %}These can't be posted to {{ booru.title }} again. The server's admins can ban pictures from every booru too.
+  {% else %}Pictures with no booru beside them can't be posted anywhere on this server; the others, only in that booru.{% endif %}
+  Only a fingerprint of each is kept (its SHA-256), never the picture, so a picture that's been changed at all isn't caught.</p>
+<form method="post" enctype="multipart/form-data" class="stack">{{ token(csrf) }}
+  <label>Ban a picture <input type="file" name="picture"> <span class="hint">Or give its SHA-256 instead:</span> <input name="sha256" maxlength="64" placeholder="SHA-256" autocapitalize="off" spellcheck="false"></label>
+  <label>Why <input name="reason" maxlength="300" placeholder="optional"></label>
+  <button class="danger">Ban it</button></form>
+<h2>Banned</h2>
+<table class="people"><thead><tr><th>Fingerprint</th>{% if not booru %}<th>Where</th>{% endif %}<th>From</th><th>Why</th><th>By</th><th>When</th><th></th></tr></thead><tbody>
+{% for b in rows %}<tr><td><code title="{{ b.sha256 }}">{{ b.sha256[:16] }}…</code></td>
+  {% if not booru %}<td>{% if b.booru %}<a href="{{ b.booru.path }}">{{ b.booru.title }}</a>{% else %}everywhere{% endif %}</td>{% endif %}
+  <td>{% if b.post %}<a href="{{ b.post.path }}">post {{ b.post.number }}</a>{% endif %}</td>
+  <td>{{ b.reason }}</td><td>{% if b.user %}{{ person(b.user) }}{% endif %}</td><td>{{ when(b.created_at) }}</td>
+  <td><form method="post" class="inline">{{ token(csrf) }}<button class="small plain" name="lift" value="{{ b.id }}">Lift</button></form></td></tr>
+{% else %}<tr><td colspan="7" class="empty">None.</td></tr>{% endfor %}</tbody></table>
+{% endblock %}

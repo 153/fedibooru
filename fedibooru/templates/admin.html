@@ -11,6 +11,7 @@
   {% if f.kind == 'bool' %}<label class="check"><input type="checkbox" name="{{ f.key }}" value="true"{% if value %} checked{% endif %}> {{ f.label }}{% if f.hint %} <span class="hint">{{ f.hint }}</span>{% endif %}</label>
   {% elif f.kind == 'choice' %}<label>{{ f.label }} <select name="{{ f.key }}">{% for v, says in f.choices %}<option value="{{ v }}"{% if v == value %} selected{% endif %}>{{ says }}</option>{% endfor %}</select>{% if f.hint %} <span class="hint">{{ f.hint }}</span>{% endif %}</label>
   {% elif f.kind == 'number' %}<label>{{ f.label }} <input type="number" name="{{ f.key }}" value="{{ value }}" min="{{ f.low }}" max="{{ f.high }}" class="short" required>{% if f.hint %} <span class="hint">{{ f.hint }}</span>{% endif %}</label>
+  {% elif f.kind == 'lines' %}<label>{{ f.label }} <textarea name="{{ f.key }}" rows="5" spellcheck="false" autocapitalize="off">{{ value }}</textarea>{% if f.hint %} <span class="hint">{{ f.hint }}</span>{% endif %}</label>
   {% else %}<label>{{ f.label }} <input name="{{ f.key }}" value="{{ value }}" maxlength="300"{% if f.key == 'name' %} required{% endif %}>{% if f.hint %} <span class="hint">{{ f.hint }}</span>{% endif %}</label>{% endif %}
   {% endfor %}
   <p><button>Save</button>{% if fields|selectattr('key', 'in', saved)|list %} <button class="plain" name="action" value="reset" formnovalidate>Go back to config.toml's</button>{% endif %}</p>
@@ -32,8 +33,15 @@
   <p><button>Save</button>{% if missing %} <button class="plain" name="defaults" value="true">Put back the usual list</button>{% endif %}</p></form>
 <h2 id="people">People</h2>
 <form method="post" action="/admin/person" class="inline-form">{{ token(csrf) }}<label>Name <input name="who" placeholder="name, or name@server" autocapitalize="off" required></label>
-<label>Action <select name="action"><option value="suspend">suspend</option><option value="restore">lift the suspension</option><option value="cleanup">clean up after them and suspend</option><option value="admin">make an admin</option></select></label><button>Do it</button></form>
-<p><a href="/admin/people">Newest accounts</a>, to spot a wave of spam and deal with many at once.</p>
-<h2 id="servers">Blocked servers</h2>
-<form method="post" action="/admin/server" class="inline-form">{{ token(csrf) }}<label>Server <input name="domain" placeholder="example.com" autocapitalize="off" required></label><button name="action" value="block">Block</button></form>
-<ul class="rows">{% for b in blocked %}<li>{{ b.domain }} <form class="inline" method="post" action="/admin/server">{{ token(csrf) }}<input type="hidden" name="domain" value="{{ b.domain }}"><button class="small" name="action" value="unblock">Unblock</button></form></li>{% else %}<li>None.</li>{% endfor %}</ul>{% endblock %}
+<label>Action <select name="action"><option value="suspend">suspend</option><option value="restore">lift the suspension</option><option value="cleanup">clean up after them and suspend</option><option value="admin">make an admin</option></select></label>
+<label>A suspension lasts <select name="days"><option value="0">until lifted</option><option value="1">for a day</option><option value="3">for 3 days</option><option value="7">for a week</option><option value="30">for a month</option><option value="365">for a year</option></select></label><button>Do it</button></form>
+<p><a href="/admin/people">Newest accounts</a>, to spot a wave of spam and deal with many at once. <a href="/invites">Invite links</a>. <a href="/admin/banned-files">Banned pictures</a>.</p>
+<h2 id="servers">Blocked and limited servers</h2>
+<p><strong>Limit</strong> a server that's mostly fine but lets spam through: everything its people send to boorus here waits
+  for a moderator, and its boorus aren't listed here. <strong>Block</strong> one you want nothing to do with: nothing
+  from it is taken, nothing is sent to it, and its boorus disappear from here. Either covers its subdomains too.</p>
+<form method="post" action="/admin/server" class="inline-form">{{ token(csrf) }}<label>Server <input name="domain" placeholder="example.com" autocapitalize="off" required></label><button name="action" value="limit">Limit</button> <button class="danger" name="action" value="block">Block</button></form>
+<ul class="rows">{% for b in blocked %}<li>{{ b.domain }} <span class="mark">{{ 'blocked' if b.level == 'block' else 'limited' }}</span> <span class="meta">since {{ when(b.created_at) }}</span>
+  <form class="inline" method="post" action="/admin/server">{{ token(csrf) }}<input type="hidden" name="domain" value="{{ b.domain }}">
+  {% if b.level == 'block' %}<button class="small plain" name="action" value="limit">Limit instead</button>{% else %}<button class="small plain" name="action" value="block">Block instead</button>{% endif %}
+  <button class="small" name="action" value="unblock">{{ 'Unblock' if b.level == 'block' else 'Stop limiting' }}</button></form></li>{% else %}<li>None.</li>{% endfor %}</ul>{% endblock %}

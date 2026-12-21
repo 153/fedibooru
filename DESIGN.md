@@ -142,6 +142,10 @@ Hosting strangers' pictures is the riskiest part of this project, so these are i
   are undone, their votes and flags are taken back, and they're suspended (an admin, for every booru here) or banned
   (a moderator, for one booru). A preview shows what will go first. Admins see the newest accounts in a list and can
   act on many at once; moderators can approve or turn down many waiting posts at once.
+- Before it happens: lists of blocked and held words and links, for the server and for each booru; sign-up by invite
+  while sign-ups are closed, with each account remembering whose invite it used; limiting a server, so that what its
+  people send waits for a moderator, rather than blocking it; suspensions and booru bans that end by themselves; and a
+  list of banned pictures, to which a picture can be added before anyone posts it.
 
 An admin of a public server should look up the duties in their own country, such as registering for takedown
 notices, age checks, and reporting illegal material. Matching against databases of known illegal pictures, such as

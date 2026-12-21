@@ -19,7 +19,7 @@ from .config import settings
 
 log = logging.getLogger("fedibooru")
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 
 def _aliases_and_implications(conn) -> None:
@@ -82,9 +82,24 @@ def _booru_switches(conn) -> None:
     conn.exec_driver_sql("ALTER TABLE boorus ADD COLUMN notice TEXT NOT NULL DEFAULT ''")
 
 
+def _filters_invites_and_bans(conn) -> None:
+    from . import models  # noqa: F401
+    conn.exec_driver_sql("ALTER TABLE boorus ADD COLUMN blocked_words TEXT NOT NULL DEFAULT ''")
+    conn.exec_driver_sql("ALTER TABLE blocked_servers ADD COLUMN level VARCHAR NOT NULL DEFAULT 'block'")
+    conn.exec_driver_sql("ALTER TABLE roles ADD COLUMN until DATETIME")
+    conn.exec_driver_sql("ALTER TABLE users ADD COLUMN suspended_until DATETIME")
+    Base.metadata.tables["invites"].create(conn)
+    conn.exec_driver_sql("ALTER TABLE users ADD COLUMN invite_id INTEGER REFERENCES invites (id)")
+    conn.exec_driver_sql("CREATE INDEX ix_users_invite_id ON users (invite_id)")
+    conn.exec_driver_sql("ALTER TABLE banned_files ADD COLUMN reason TEXT NOT NULL DEFAULT ''")
+    conn.exec_driver_sql("ALTER TABLE banned_files ADD COLUMN user_id INTEGER REFERENCES users (id)")
+    conn.exec_driver_sql("ALTER TABLE banned_files ADD COLUMN post_id INTEGER REFERENCES posts (id)")
+
+
 MIGRATIONS: dict[int, Callable] = {2: _aliases_and_implications, 3: _booru_css, 4: _people_s_looks, 5: _tag_wiki,
                                    6: _pools_parents_and_api, 7: _votes_and_flags,
-                                   8: _remote_votes, 9: _booru_page_size, 10: _booru_switches}
+                                   8: _remote_votes, 9: _booru_page_size, 10: _booru_switches,
+                                   11: _filters_invites_and_bans}
 
 
 class Base(DeclarativeBase):

@@ -3,7 +3,7 @@
 {% block title %}Settings - {{ booru.title }}{% endblock %}
 {% block main %} class="narrow"{% endblock %}
 {% block content %}<h1>Settings of {{ booru.title }}</h1>
-<nav class="contents" aria-label="On this page"><a href="#emergency">Emergency</a><a href="#general">General</a><a href="#counter">Post counter</a><a href="#css">CSS</a><a href="#people">People</a></nav>
+<nav class="contents" aria-label="On this page"><a href="#emergency">Emergency</a><a href="#general">General</a><a href="#counter">Post counter</a><a href="#css">CSS</a><a href="#people">People</a><a href="{{ booru.path }}/banned-files">Banned pictures</a></nav>
 <h2 id="emergency">Emergency</h2>
 <p>For a flood of spam. They don't stop moderators. Each change goes in the moderation log.</p>
 <form method="post" action="{{ booru.path }}/switches" class="stack">{{ token(csrf) }}
@@ -11,6 +11,10 @@
   <label class="check"><input type="checkbox" name="comments_paused" value="true"{% if booru.comments_paused %} checked{% endif %}> Pause comments</label>
   <label class="check"><input type="checkbox" name="hold_all" value="true"{% if booru.hold_all %} checked{% endif %}> Hold everything for review <span class="hint">Uploads and comments from everyone wait in the <a href="{{ booru.path }}/review">review queue</a>, even from people who are usually trusted.</span></label>
   <label>Notice <input name="notice" maxlength="300" value="{{ booru.notice }}" placeholder="optional"> <span class="hint">Shown at the top of this booru's pages, to say what's going on.</span></label>
+  <label>Blocked words and links <textarea name="blocked_words" rows="4" spellcheck="false" autocapitalize="off">{{ booru.blocked_words }}</textarea>
+    <span class="hint">One a line. Uploads, tags, comments, wiki pages and pools in this booru with any of these are refused,
+    except from its moderators. Whole words in any case; * stands for any letters, as in casino*; a server's name, like
+    spam.example, matches links to it. The server's admins keep a list for every booru too.</span></label>
   <button>Save</button></form>
 <h2 id="general">General</h2>
 <form method="post" enctype="multipart/form-data" class="stack">{{ token(csrf) }}
@@ -48,11 +52,12 @@
     <span class="hint">It can't load pictures, fonts or anything else from elsewhere, so <code>url()</code> and <code>@import</code> aren't allowed, nor backslashes. For something different in dark mode, use <code>light-dark(light, dark)</code>: <code>.counter img { background: light-dark(transparent, #fff); }</code> puts dark counter pictures on white in dark mode only. Up to 50,000 characters.</span></label>
   <button>Save</button></form>
 <h2 id="people">People</h2>
-<ul class="rows">{% for r in people %}<li>{{ person(r.user) }} <span class="mark">{{ ROLES[r.role] }}</span>
+<ul class="rows">{% for r in people %}<li>{{ person(r.user) }} <span class="mark">{{ ROLES[r.role] }}</span>{% if r.until %} <span class="meta">until {{ r.until|full_time }}</span>{% endif %}
   <form class="inline" method="post" action="{{ booru.path }}/role">{{ token(csrf) }}<input type="hidden" name="who" value="{{ r.user.username }}@{{ r.user.domain }}"><button class="small plain" name="role" value="">Take away</button></form></li>{% endfor %}</ul>
 <form method="post" action="{{ booru.path }}/role" class="stack">{{ token(csrf) }}
   <label>Name <input name="who" placeholder="name, or name@server" autocapitalize="off" required></label>
   <label>Make them <select name="role">{% for k, label in ROLES.items() %}<option value="{{ k }}">{{ label|lower }}</option>{% endfor %}</select></label>
+  <label>A ban lasts <select name="days"><option value="0">until lifted</option><option value="1">for a day</option><option value="3">for 3 days</option><option value="7">for a week</option><option value="30">for a month</option><option value="365">for a year</option></select></label>
   <button>Save</button></form>
 <details class="panel"><summary>Delete this booru</summary>
 <form method="post" action="{{ booru.path }}/delete" class="stack">{{ token(csrf) }}<p>This deletes every post and picture in it. It can't be undone, and the name can't be used again.</p>

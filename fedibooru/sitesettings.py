@@ -15,7 +15,7 @@ from . import ratelimit
 from .config import DEFAULTS, _parse, settings
 from .errors import ServiceError
 from .models import KeyValue, User
-from .text import clean_line
+from .text import clean_line, clean_text
 
 
 @dataclass(frozen=True)
@@ -26,11 +26,12 @@ class Field:
     low: int = 0
     high: int = 0
     choices: tuple[tuple[str, str], ...] = ()
+    long: bool = False                       # a list, one a line
 
     @property
     def kind(self) -> str:
         default = DEFAULTS[self.key]
-        return "choice" if self.choices else "bool" if isinstance(default, bool) else "number" if isinstance(default, int) else "text"
+        return "choice" if self.choices else "lines" if self.long else "bool" if isinstance(default, bool) else "number" if isinstance(default, int) else "text"
 
 
 SECTIONS: dict[str, tuple[str, str, list[Field]]] = {
@@ -53,6 +54,9 @@ SECTIONS: dict[str, tuple[str, str, list[Field]]] = {
         Field("captcha", "Ask for the letters in a picture when someone makes an account"),
         Field("booru_creation", "Who can start a booru", choices=(("members", "Anyone with an account"), ("admins", "Only admins"))),
         Field("boorus_per_day", "Boorus one person can start in a day", low=0, high=1000),
+        Field("invites_from_members", "People can invite others",
+              "Admins can always make invite links, which work while sign-ups are closed. With this, anyone whose "
+              "account is no longer new can make a few too."),
     ]),
     "uploads": ("Uploads", "", [
         Field("newcomer_uploads", "Approved uploads before someone's posts no longer wait",
@@ -68,6 +72,14 @@ SECTIONS: dict[str, tuple[str, str, list[Field]]] = {
         Field("new_limit_comments", "Comments by a new account in 10 minutes", "0: no limit besides the usual.", low=0, high=100_000),
         Field("new_account_links", "New accounts may post links",
               "In comments, descriptions, wiki pages and profiles. Spam is mostly links. A post's source is always allowed."),
+    ]),
+    "filters": ("Words and links", "One a line, matched as whole words in any case; * stands for any letters, as in "
+                "casino*. A server's name, like spam.example, matches links to it. Moderators and admins aren't held to "
+                "these, and each booru can add its own blocked words.", [
+        Field("blocked_words", "Blocked", "Refused in uploads, tags, descriptions, comments, wiki pages, profiles and "
+              "booru names, from here and from other servers.", long=True),
+        Field("held_words", "Held", "Uploads and comments with these wait for a moderator. Wiki pages and profiles "
+              "with them are refused.", long=True),
     ]),
     "pages": ("Pages", "", [
         Field("posts_per_page", "Posts on a page of search results", "Each booru can choose its own.", low=1, high=500),
@@ -128,6 +140,8 @@ def _check(field: Field, raw):
         if not field.low <= number <= field.high:
             raise ServiceError(f"{field.label}: give a number from {field.low:,} to {field.high:,}.")
         return number
+    if field.kind == "lines":
+        return "\n".join(e for e in (line.strip() for line in clean_text(str(raw), 20_000).split("\n")) if e)
     text = clean_line(str(raw), 300)
     if field.key == "name" and not text:
         raise ServiceError("The site needs a name.")
@@ -136,6 +150,14 @@ def _check(field: Field, raw):
 
 def _shown(value) -> str:
     return ("on" if value else "off") if isinstance(value, bool) else f"“{value}”" if isinstance(value, str) else f"{value:,}"
+
+
+def _change(field: Field, before, after) -> str:
+    if field.kind == "lines":                     # a list may be long, and its words aren't for showing to everyone
+        from .filters import entries
+        old, new = set(entries(before)), set(entries(after))
+        return (f"{field.label.lower()} words: {len(new - old)} added, {len(old - new)} taken off")
+    return f"{field.label.lower()} from {_shown(before)} to {_shown(after)}"
 
 
 def save(db: Session, user: User, section: str, form: dict) -> list[str]:
@@ -149,7 +171,7 @@ def save(db: Session, user: User, section: str, form: dict) -> list[str]:
     changed = []
     for key, value in wanted.items():
         if value != getattr(settings, key):
-            changed.append(f"{FIELDS[key].label.lower()} from {_shown(getattr(settings, key))} to {_shown(value)}")
+            changed.append(_change(FIELDS[key], getattr(settings, key), value))
         _save(db, key, str(value).lower() if isinstance(value, bool) else str(value))
     if changed:
         log(db, None, user, "changed " + "; ".join(changed))

@@ -8,7 +8,7 @@ import re
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from . import boorus
+from . import boorus, filters
 from .errors import ServiceError
 from .models import Booru, Pool, PoolPost, Post, TagChange, User, utcnow
 from .text import clean_line, clean_text
@@ -65,6 +65,7 @@ def create(db: Session, user: User, booru: Booru, name: str, description: str = 
     name = clean_line(name, 200)
     if not name:
         raise ServiceError("Give the pool a name.")
+    filters.refuse(db, user, booru, name, description, queue=False)
     if (db.scalar(select(func.count()).select_from(Pool).where(Pool.booru_id == booru.id)) or 0) >= MOST_POOLS:
         raise ServiceError(f"A booru can have up to {MOST_POOLS:,} pools.")
     pool = Pool(booru_id=booru.id, name=name, description=clean_text(description, 5000), user_id=user.id)
@@ -81,6 +82,7 @@ def update(db: Session, user: User, pool: Pool, name: str, description: str, ord
     name = clean_line(name, 200)
     if not name:
         raise ServiceError("Give the pool a name.")
+    filters.refuse(db, user, pool.booru, name, description, queue=False, before=f"{pool.name} {pool.description}")
     pool.name, pool.description = name, clean_text(description, 5000)
     left_out = []
     if order is not None:
