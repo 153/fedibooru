@@ -146,6 +146,10 @@ Hosting strangers' pictures is the riskiest part of this project, so these are i
   while sign-ups are closed, with each account remembering whose invite it used; limiting a server, so that what its
   people send waits for a moderator, rather than blocking it; suspensions and booru bans that end by themselves; and a
   list of banned pictures, to which a picture can be added before anyone posts it.
+- The network address of signing up and of the last login is kept for 30 days by default (the admin can change it, or
+  turn it off), so that accounts from one network stand out and a network can be stopped from signing up. Only admins
+  see addresses; the public log never names them; the about and sign-up pages say they're kept and for how long; and
+  deleting an account forgets them.
 
 An admin of a public server should look up the duties in their own country, such as registering for takedown
 notices, age checks, and reporting illegal material. Matching against databases of known illegal pictures, such as

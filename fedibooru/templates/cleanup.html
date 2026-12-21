@@ -3,6 +3,9 @@
 {% block content %}<h1>Clean up after {{ person(who) }}</h1>
 <p class="meta">{{ 'Account made' if who.local else 'First seen here' }} {{ when(who.created_at) }}.{% if who.suspended %} <span class="mark">suspended</span>{% endif %}
   {% if booru %}In {{ booru.title }} only. An admin can clean up across the whole server.{% else %}In every booru on this server.{% endif %}</p>
+{% if neighbours %}<p class="flash">{{ many(neighbours|length, 'other account', 'other accounts') }} signed up or logged in from the same network:
+  {% for n in neighbours[:10] %}{{ person(n) }}{{ ', ' if not loop.last }}{% endfor %}{% if neighbours|length > 10 %}…{% endif %}.
+  <a href="/admin/people?network={{ (who.signup_address or who.last_address)|urlencode }}">See them all</a>, and clean up after them too if they're the same person.</p>{% endif %}
 {% if plan.empty %}<p class="empty">They've left nothing here to clean up.</p>{% endif %}
 <ul class="cleanup">
   {% if plan.posts %}<li><strong>{{ many(plan.posts|length, 'post', 'posts') }}</strong> removed{% set waiting = plan.posts|selectattr('status', 'eq', 'held')|list|length %}{% if waiting %} ({{ 'all' if waiting == plan.posts|length else waiting }} waiting for review){% endif %}</li>{% endif %}

@@ -81,6 +81,11 @@ SECTIONS: dict[str, tuple[str, str, list[Field]]] = {
         Field("held_words", "Held", "Uploads and comments with these wait for a moderator. Wiki pages and profiles "
               "with them are refused.", long=True),
     ]),
+    "addresses": ("Addresses", "The network address someone signs up and last logged in from, to spot one person "
+                  "making many accounts. Only admins see them; they're never in the public log. The about page says "
+                  "they're kept, and for how long.", [
+        Field("keep_addresses_days", "Days to keep them", "0: keep none, and forget those already kept.", low=0, high=365),
+    ]),
     "pages": ("Pages", "", [
         Field("posts_per_page", "Posts on a page of search results", "Each booru can choose its own.", low=1, high=500),
         Field("comments_per_page", "Comments on a page of recent comments", low=1, high=500),
@@ -179,6 +184,9 @@ def save(db: Session, user: User, section: str, form: dict) -> list[str]:
     for key, value in wanted.items():
         setattr(settings, key, value)
     apply_limits()
+    if section == "addresses":
+        from .addresses import forget_old
+        forget_old(db)
     return changed
 
 

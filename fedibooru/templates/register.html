@@ -10,4 +10,5 @@
 <label>Password <input type="password" name="password" minlength="8" autocomplete="new-password" required><span class="hint">At least 8 characters.</span></label>
 {% if settings.captcha %}<img class="captcha" src="/captcha.png" width="260" height="80" alt="Five letters and numbers to type below"><label>The letters in the picture <input name="answer" autocomplete="off" autocapitalize="characters" required></label>{% endif %}
 <label class="check"><input type="checkbox" name="agree" value="true" required> <span>I agree to <a href="/about">the rules</a></span></label>
+{% if settings.keep_addresses_days %}<p class="meta">To stop spam, this server keeps the network address you sign up and log in from for {{ settings.keep_addresses_days }} day{{ 's' if settings.keep_addresses_days != 1 }}. <a href="/about">More about what it keeps</a>.</p>{% endif %}
 <button>Sign up</button></form>{% else %}<p>This server doesn't take new accounts at the moment.</p>{% endif %}{% endblock %}

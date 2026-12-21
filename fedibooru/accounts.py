@@ -56,7 +56,7 @@ def _check_password(password: str, name: str = "") -> None:
         raise ServiceError("That password is too long.")
 
 
-def register(db: Session, name: str, password: str, invite_id: int | None = None) -> User:
+def register(db: Session, name: str, password: str, invite_id: int | None = None, address: str = "") -> User:
     name = name.strip().lower()
     if not valid_name(name):
         raise ServiceError("A username is 2 to 32 characters: a-z, 0-9 and _.")
@@ -65,6 +65,8 @@ def register(db: Session, name: str, password: str, invite_id: int | None = None
     first = not db.scalar(select(func.count()).select_from(User).where(User.local, User.is_bot.is_(False)))
     user = _new_user(name, is_admin=first, password_hash=hash_password(password))
     user.invite_id = invite_id
+    from .addresses import signed_up
+    signed_up(db, user, address)
     db.add(user)
     db.commit()
     return user
@@ -168,6 +170,8 @@ def forget(db: Session, user: User) -> None:
     """Remove what we know about someone who deleted their account."""
     from . import posts
     user.deleted, user.display_name, user.bio, user.hidden_tags = True, None, "", ""
+    from .addresses import forget as forget_addresses
+    forget_addresses(user)
     posts.drop_favourites(db, user)
     db.execute(delete(Follow).where(Follow.user_id == user.id))
     db.execute(delete(Role).where(Role.user_id == user.id, Role.role != "banned"))

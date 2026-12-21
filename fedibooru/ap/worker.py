@@ -180,6 +180,8 @@ def tidy() -> None:
             db.info.setdefault("files", []).append((sha256, ext))
         db.commit()
         posts.clean_files(db)
+        from ..addresses import forget_old
+        forget_old(db)
 
 
 class Worker:

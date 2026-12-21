@@ -59,6 +59,9 @@ def register(request: Request, username: str = Form(""), password: str = Form(""
         raise ServiceError("That invite has been used up, has run out, or was taken back.", 403)
     if not settings.open_signups and found is None:
         raise ServiceError("This server doesn't take new accounts at the moment.", 403)
+    from .. import addresses
+    if found is None and addresses.is_blocked(db, address(request)):
+        raise ServiceError("This server doesn't take new accounts from your network. You can still join with an invite link.", 403)
     if not agree:
         return again("Agree to the rules first.")
     if settings.captcha and not captcha.check(request.session.pop("captcha", None), answer):
@@ -68,7 +71,7 @@ def register(request: Request, username: str = Form(""), password: str = Form(""
     try:
         if found is not None and not invites.use(db, found):
             raise ServiceError("That invite has just been used up.", 403)
-        user = accounts.register(db, username, password, found.id if found else None)
+        user = accounts.register(db, username, password, found.id if found else None, address(request))
     except ServiceError as e:
         db.rollback()
         return again(e.message, e.status)
@@ -94,6 +97,8 @@ def login(request: Request, username: str = Form(""), password: str = Form(""), 
         ratelimit.wrong_passwords_address.count((where,))
         return render(request, "login.html", None, status=400, problem="That name and password don't go together.",
                       username=username, next=safe_path(next))
+    from .. import addresses
+    addresses.logged_in(db, user, where)
     start_session(request, user)
     return back_to(next)
 
@@ -264,7 +269,9 @@ async def admin_settings(request: Request, section: str, user: User = Depends(re
 def admin_cleanup_page(request: Request, who: str = "", user: User = Depends(require_admin), db: Session = Depends(get_db)):
     from .. import cleanup
     person = _person(db, who)
-    return render(request, "cleanup.html", user, who=person, booru=None, plan=cleanup.plan(db, user, person, None))
+    from .. import addresses
+    return render(request, "cleanup.html", user, who=person, booru=None, plan=cleanup.plan(db, user, person, None),
+                  neighbours=addresses.neighbours(db, [person]).get(person.id, []))
 
 
 @router.post("/admin/cleanup", dependencies=FORM)
@@ -316,13 +323,42 @@ def admin_ban_file(request: Request, picture: UploadFile | None = File(None), sh
     return back_to("/admin/banned-files")
 
 
+@router.get("/admin/networks")
+def admin_networks(request: Request, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    from .. import addresses
+    from ..models import utcnow
+    addresses.forget_old(db)
+    return render(request, "networks.html", user, rows=addresses.blocked(db), keeping=addresses.keeping(), now=utcnow())
+
+
+@router.post("/admin/networks", dependencies=FORM)
+def admin_networks_act(request: Request, network: str = Form(""), action: str = Form(""), note: str = Form(""), days: int = Form(0),
+                       user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    from .. import addresses
+    if action == "unblock":
+        addresses.unblock(db, user, network)
+        flash(request, "Lifted. That network can sign up again.")
+    else:
+        row = addresses.block(db, user, network, note, days)
+        flash(request, f"Nobody can sign up from {row.network} now, except with an invite.")
+    return back_to("/admin/networks")
+
+
 @router.get("/admin/people")
-def admin_people(request: Request, where: str = "here", user: User = Depends(require_admin), db: Session = Depends(get_db)):
-    """The newest accounts, with how much each has posted here: a wave of spam stands out."""
+def admin_people(request: Request, where: str = "here", network: str = "", user: User = Depends(require_admin),
+                 db: Session = Depends(get_db)):
+    """The newest accounts, with how much each has posted here: a wave of spam stands out. `network`: only those
+    whose kept addresses are in it."""
+    from .. import addresses
     from ..models import Comment, Post
-    here = where != "elsewhere"
-    people = db.scalars(select(User).where(User.local.is_(here), User.is_bot.is_(False), User.deleted.is_(False))
-                        .order_by(User.id.desc()).limit(200)).all()
+    addresses.forget_old(db)
+    here = where != "elsewhere" or bool(network)
+    if network:
+        net = addresses.network(network.split("/")[0])
+        people = addresses.on_network(db, net)[:200] if net else []
+    else:
+        people = db.scalars(select(User).where(User.local.is_(here), User.is_bot.is_(False), User.deleted.is_(False))
+                            .order_by(User.id.desc()).limit(200)).all()
     ids = [p.id for p in people]
     local = select(Booru.id).where(Booru.local)
     uploads = dict(db.execute(select(Post.uploader_id, func.count()).where(Post.uploader_id.in_(ids), Post.booru_id.in_(local),
@@ -333,7 +369,10 @@ def admin_people(request: Request, where: str = "here", user: User = Depends(req
         Comment.author_id.in_(ids), Post.booru_id.in_(local), Comment.status.in_(("shown", "held"))).group_by(Comment.author_id)).all())
     from ..models import Invite
     inviters = {i.id: i.user for i in db.scalars(select(Invite).where(Invite.id.in_({p.invite_id for p in people if p.invite_id})))}
-    return render(request, "people.html", user, people=people, here=here, uploads=uploads, held=held, talk=talk, inviters=inviters)
+    return render(request, "people.html", user, people=people, here=here, uploads=uploads, held=held, talk=talk, inviters=inviters,
+                  network=addresses.network(network.split("/")[0]) if network else "", nets={p.id: addresses.networks_of(p) for p in people},
+                  neighbours=addresses.neighbours(db, people) if here else {}, keeping=addresses.keeping(),
+                  blocked_nets={p.id: any(addresses.is_blocked(db, a) for a in (p.signup_address, p.last_address) if a) for p in people})
 
 
 @router.post("/admin/people", dependencies=FORM)
@@ -352,6 +391,14 @@ def admin_people_act(request: Request, action: str = Form(""), who: list[str] = 
                 done += 1
         flash(request, f"{'Suspended' if action == 'suspend' else 'Lifted the suspension of'} {many(done, 'account', 'accounts')}.")
         return back_to("/admin/people")
+    if action == "block_networks":
+        from .. import addresses
+        nets = {n for p in people if not (p.local and p.is_admin) for n in addresses.networks_of(p)}
+        for net in nets:
+            addresses.block(db, user, net, note=f"from the newest accounts list: {', '.join(p.handle for p in people)}"[:300])
+        flash(request, f"Stopped sign-ups from {many(len(nets), 'network', 'networks')}." if nets
+              else "No addresses are kept for those accounts.")
+        return back_to("/admin/networks" if nets else "/admin/people")
     if action != "cleanup":
         raise ServiceError("Choose what to do.")
     people = [p for p in people if p.id != user.id and not (p.local and p.is_admin)]

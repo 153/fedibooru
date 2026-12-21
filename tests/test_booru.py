@@ -1250,3 +1250,74 @@ def test_banned_files(admin, ann, bob):
     admin.post("/admin/banned-files", page="/admin/banned-files", sha256=hashlib.sha256(data).hexdigest())
     assert "everywhere" in admin.get("/admin/banned-files")
     bob.upload(ann.booru(), "x", data=data, status=403)
+
+
+def join_from(address, invite=""):
+    """Make an account from a network address. Returns its name and the response."""
+    c = TestClient(app, follow_redirects=False, client=(address, 40000))
+    page = c.get("/register" + (f"?invite={invite}" if invite else "")).text
+    name = f"net{next(_n)}"
+    r = c.post("/register", data={"csrf": csrf_of(page), "username": name, "password": "correct horse", "agree": "true",
+                                  **({"invite": invite} if invite else {})})
+    return name, r
+
+
+def test_addresses(admin, guest):
+    from datetime import timedelta
+    from fedibooru.models import BlockedNetwork, utcnow
+    assert "network address you made your account from" in guest.get("/about") and "for 30 days" in guest.get("/register")
+    one, r = join_from("203.0.113.7")
+    assert r.status_code == 303
+    two, _ = join_from("203.0.113.99")                     # the same /24
+    three, _ = join_from("2001:db8:1:2::5")
+    four, _ = join_from("198.51.100.1")
+    with SessionLocal() as db:
+        u = db.scalar(select(User).where(User.username == one))
+        assert u.signup_address == "203.0.113.7" and u.last_address == "203.0.113.7"
+    people = admin.get("/admin/people")
+    assert "203.0.113…" in people and "+1" in people and "2001:db8:1:2…" in people
+    assert "203.0.113.7" not in guest.get("/log") and "203.0.113" not in guest.get(f"/u/{one}")
+    assert admin.get(f"/admin/cleanup?who={one}").count(two) >= 1                  # "other accounts from the same network"
+    same = admin.get("/admin/people?network=203.0.113.50")
+    assert one in same and two in same and four not in same and "Accounts from 203.0.113.0/24" in same
+
+    admin.post("/admin/people", page="/admin/people", action="block_networks", who=[f"{one}@testserver"])
+    try:
+        assert "203.0.113.0/24" in admin.get("/admin/networks") and "stopped sign-ups from a network" in guest.get("/log")
+        assert "203.0.113" not in guest.get("/log")
+        _, r = join_from("203.0.113.200")
+        assert r.status_code == 403 and "from your network" in r.text
+        assert join_from("198.51.100.2")[1].status_code == 303                       # another network
+        admin.post("/invites", page="/invites", uses="1", days="1")
+        code = re.search(r"/register\?invite=([\w-]+)", admin.get("/invites")).group(1)
+        assert join_from("203.0.113.201", code)[1].status_code == 303                # an invite still works
+        admin.post("/admin/networks", page="/admin/networks", network="2001:db8:1:2::77", action="block", days="1")
+        assert join_from("2001:db8:1:2::abc")[1].status_code == 403
+        with SessionLocal() as db:
+            db.get(BlockedNetwork, "2001:db8:1:2::/64").until = utcnow() - timedelta(seconds=1)
+            db.commit()
+        assert join_from("2001:db8:1:2::abd")[1].status_code == 303                  # over by itself
+        assert admin.post("/admin/networks", page="/admin/networks", network="10.0.0.0/4", action="block").status_code == 400
+    finally:
+        for net in ("203.0.113.0/24", "2001:db8:1:2::/64"):
+            admin.post("/admin/networks", page="/admin/networks", network=net, action="unblock")
+
+    # Forgetting: old ones after the set time, all of them when it's 0, and someone's own when they delete their account.
+    with SessionLocal() as db:
+        u = db.scalar(select(User).where(User.username == two))
+        u.created_at = u.address_seen_at = utcnow() - timedelta(days=31)
+        db.commit()
+    admin.get("/admin/people")
+    with SessionLocal() as db:
+        u = db.scalar(select(User).where(User.username == two))
+        assert u.signup_address is None and u.last_address is None
+    try:
+        admin.post("/admin/settings/addresses", page="/admin", keep_addresses_days="0")
+        with SessionLocal() as db:
+            assert not db.scalar(select(User).where(User.signup_address.is_not(None)))
+        assert "doesn&#39;t keep the network address" in guest.get("/about") or "doesn't keep the network address" in guest.get("/about")
+        five, _ = join_from("192.0.2.9")
+        with SessionLocal() as db:
+            assert db.scalar(select(User).where(User.username == five)).signup_address is None
+    finally:
+        admin.post("/admin/settings/addresses", page="/admin", action="reset")

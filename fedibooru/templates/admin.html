@@ -35,7 +35,7 @@
 <form method="post" action="/admin/person" class="inline-form">{{ token(csrf) }}<label>Name <input name="who" placeholder="name, or name@server" autocapitalize="off" required></label>
 <label>Action <select name="action"><option value="suspend">suspend</option><option value="restore">lift the suspension</option><option value="cleanup">clean up after them and suspend</option><option value="admin">make an admin</option></select></label>
 <label>A suspension lasts <select name="days"><option value="0">until lifted</option><option value="1">for a day</option><option value="3">for 3 days</option><option value="7">for a week</option><option value="30">for a month</option><option value="365">for a year</option></select></label><button>Do it</button></form>
-<p><a href="/admin/people">Newest accounts</a>, to spot a wave of spam and deal with many at once. <a href="/invites">Invite links</a>. <a href="/admin/banned-files">Banned pictures</a>.</p>
+<p><a href="/admin/people">Newest accounts</a>, to spot a wave of spam and deal with many at once. <a href="/invites">Invite links</a>. <a href="/admin/banned-files">Banned pictures</a>. <a href="/admin/networks">Networks</a>.</p>
 <h2 id="servers">Blocked and limited servers</h2>
 <p><strong>Limit</strong> a server that's mostly fine but lets spam through: everything its people send to boorus here waits
   for a moderator, and its boorus aren't listed here. <strong>Block</strong> one you want nothing to do with: nothing

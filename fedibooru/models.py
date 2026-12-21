@@ -50,6 +50,9 @@ class User(Base):
     api_key_hash: Mapped[str | None]                               # SHA-256 of their key for booru apps, if they made one
     invite_id: Mapped[int | None] = mapped_column(ForeignKey("invites.id", use_alter=True), index=True)   # how they joined
     suspended_until: Mapped[datetime | None]                       # a suspension that ends by itself
+    signup_address: Mapped[str | None]                             # kept for a while: see addresses.py
+    last_address: Mapped[str | None]
+    address_seen_at: Mapped[datetime | None]
     fetched_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
@@ -449,6 +452,15 @@ class Invite(Base):
     @property
     def path(self) -> str:
         return f"/register?invite={self.code}"
+
+
+class BlockedNetwork(Base):
+    """A network that can't sign up: see addresses.py."""
+    __tablename__ = "blocked_networks"
+    network: Mapped[str] = mapped_column(primary_key=True)        # like 203.0.113.0/24
+    note: Mapped[str] = mapped_column(Text, default="")            # only admins see it
+    until: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 class BlockedServer(Base):

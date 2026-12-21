@@ -19,7 +19,7 @@ from .config import settings
 
 log = logging.getLogger("fedibooru")
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 
 def _aliases_and_implications(conn) -> None:
@@ -96,10 +96,17 @@ def _filters_invites_and_bans(conn) -> None:
     conn.exec_driver_sql("ALTER TABLE banned_files ADD COLUMN post_id INTEGER REFERENCES posts (id)")
 
 
+def _addresses(conn) -> None:
+    from . import models  # noqa: F401
+    for column, kind in (("signup_address", "VARCHAR"), ("last_address", "VARCHAR"), ("address_seen_at", "DATETIME")):
+        conn.exec_driver_sql(f"ALTER TABLE users ADD COLUMN {column} {kind}")
+    Base.metadata.tables["blocked_networks"].create(conn)
+
+
 MIGRATIONS: dict[int, Callable] = {2: _aliases_and_implications, 3: _booru_css, 4: _people_s_looks, 5: _tag_wiki,
                                    6: _pools_parents_and_api, 7: _votes_and_flags,
                                    8: _remote_votes, 9: _booru_page_size, 10: _booru_switches,
-                                   11: _filters_invites_and_bans}
+                                   11: _filters_invites_and_bans, 12: _addresses}
 
 
 class Base(DeclarativeBase):

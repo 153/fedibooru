@@ -10,6 +10,13 @@
 <li>Each booru has rules of its own besides these.</li></ul>
 <h2>Asking for something to be removed</h2>
 <p>Every post has a Report link, and you don't need an account to use it.{% if settings.contact %} You can also write to {{ settings.contact }}.{% endif %}</p>
+<h2>What this server keeps about you</h2>
+<p>Your name, password (scrambled so it can't be read back), profile and settings, and what you post.
+  {% if settings.keep_addresses_days %}To stop one person making many accounts to spam with, it also keeps the
+  network address you made your account from and the one you last logged in from, for {{ settings.keep_addresses_days }}
+  day{{ 's' if settings.keep_addresses_days != 1 }}, then forgets them. Only this server's admins can see them, and they
+  aren't sent anywhere. Deleting your account forgets them at once.
+  {% else %}It doesn't keep the network address you use.{% endif %}</p>
 <h2>What other servers get</h2>
 <p>Posts, tags and comments are public and are copied to servers that follow a booru. When something is removed here, they're asked to remove it too, but nobody can make them.</p>
 <h2>The software</h2>

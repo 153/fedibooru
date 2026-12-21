@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% from "macros.html" import token, when %}
+{% block title %}Networks{% endblock %}
+{% block content %}<h1>Networks</h1>
+<p class="meta"><a href="/admin">Admin</a> · <a href="/admin/people">Newest accounts</a></p>
+<p>{% if keeping %}This server keeps the address people sign up and last logged in from for {{ settings.keep_addresses_days }} days, then forgets it.
+  {% else %}This server keeps no addresses at the moment: turn it on under Addresses on the <a href="/admin#addresses">admin page</a>.{% endif %}
+  Only admins see them. A network here is an IPv4 /24 or an IPv6 /64.</p>
+<form method="get" action="/admin/people" class="inline-form">
+  <label>Look up an address <input name="network" placeholder="203.0.113.7" autocapitalize="off" spellcheck="false" required></label>
+  <button>Who's from there</button></form>
+<h2>Blocked from signing up</h2>
+<p>Nobody can make an account from these, except with an <a href="/invites">invite link</a>. People who already have accounts
+  can still log in. The moderation log says when a network is blocked, but not which.</p>
+<form method="post" action="/admin/networks" class="inline-form">{{ token(csrf) }}
+  <label>Address or range <input name="network" placeholder="203.0.113.0/24" autocapitalize="off" spellcheck="false" required></label>
+  <label>Note <input name="note" maxlength="300" placeholder="only admins see it"></label>
+  <label>For <select name="days"><option value="0">until lifted</option><option value="1">a day</option><option value="7">a week</option><option value="30">a month</option><option value="365">a year</option></select></label>
+  <button class="danger" name="action" value="block">Block</button></form>
+<table class="people"><thead><tr><th>Network</th><th>Note</th><th>Since</th><th>Until</th><th>Accounts</th><th></th></tr></thead><tbody>
+{% for row, n in rows %}<tr{% if row.until and row.until <= now %} class="suspended"{% endif %}><td><code>{{ row.network }}</code></td><td>{{ row.note }}</td><td>{{ when(row.created_at) }}</td>
+  <td>{{ row.until|full_time if row.until else '' }}</td><td>{% if n %}<a href="/admin/people?network={{ row.network|urlencode }}">{{ n }}</a>{% endif %}</td>
+  <td><form method="post" action="/admin/networks" class="inline">{{ token(csrf) }}<input type="hidden" name="network" value="{{ row.network }}"><button class="small plain" name="action" value="unblock">Lift</button></form></td></tr>
+{% else %}<tr><td colspan="6" class="empty">None.</td></tr>{% endfor %}</tbody></table>
+{% endblock %}

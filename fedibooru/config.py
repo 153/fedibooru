@@ -46,7 +46,8 @@ DEFAULTS: dict[str, Any] = {
     "new_limit_comments": 5,      # per new account, in 10 minutes
     "blocked_words": "",          # refused anywhere: one a line. See filters.py
     "held_words": "",             # uploads and comments with these wait for a moderator
-    "invites_from_members": False,  # whether people with accounts here, not new ones, can invite others
+    "invites_from_members": False,
+    "keep_addresses_days": 30,    # how long to keep the address of sign-ups and logins; 0: don't. See addresses.py  # whether people with accounts here, not new ones, can invite others
     "new_account_links": False,   # whether new accounts may put links in comments, descriptions, wiki pages and profiles
     # pages
     "posts_per_page": 42,         # a booru can choose its own
@@ -131,6 +132,7 @@ class Settings:
     blocked_words: str
     held_words: str
     invites_from_members: bool
+    keep_addresses_days: int
     new_account_links: bool
     posts_per_page: int
     comments_per_page: int
