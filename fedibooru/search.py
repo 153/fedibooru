@@ -43,8 +43,24 @@ def seen_by(user: User | None) -> list[str]:
     return ratings_up_to(highest)
 
 
+def numbered(text: str):
+    """The condition for posts by number: 8-10, or 8,9,12-14. None if it isn't that."""
+    if not re.fullmatch(r"\d{1,12}(-\d{1,12})?(,\d{1,12}(-\d{1,12})?)*", text) or text.count(",") >= 200:
+        return None
+    alone, ranges = [], []
+    for part in text.split(","):
+        first, dash, last = part.partition("-")
+        if dash:
+            ranges.append(Post.number.between(*sorted((int(first), int(last)))))
+        else:
+            alone.append(int(first))
+    return or_(Post.number.in_(alone), *ranges)
+
+
 def _detail(word: str, value: str):
     """A condition like score:>10, or None if it isn't one."""
+    if word == "id" and (condition := numbered(value)) is not None:
+        return condition
     if word == "rating":
         full = next((r for r in RATINGS if value and r.startswith(value)), None)
         return Post.rating == full if full else None
@@ -209,6 +225,22 @@ def find(db: Session, text: str, booru: Booru | None, user: User | None, page: i
     total = db.scalar(select(func.count()).select_from(query.order_by(None).limit(MOST_COUNTED + 1).subquery())) or 0
     posts = {p.id: p for p in db.scalars(select(Post).where(Post.id.in_(ids)))}
     return [posts[i] for i in ids if i in posts], total
+
+
+def by_number(db: Session, text: str, booru: Booru, user: User | None, page: int = 1) -> tuple[list[Post], int] | None:
+    """Chosen posts, such as those just uploaded, the newest first. Unlike a search, it shows people their own whatever
+    the rating, and while they wait for approval, which moderators see too. None if `text` isn't numbers."""
+    from .boorus import moderates
+    chosen = numbered(text)
+    if chosen is None:
+        return None
+    moderator, mine = moderates(db, user, booru), Post.uploader_id == (user.id if user else -1)
+    query = select(Post).where(Post.booru_id == booru.id, chosen, Post.rating.in_(seen_by(user)) | mine)
+    query = query.where(Post.status.in_(("live", "held"))) if moderator else query.where(
+        Post.hidden.is_(False), (Post.status == "live") | ((Post.status == "held") & mine))
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    size = booru.page_size
+    return list(db.scalars(query.order_by(Post.sort.desc(), Post.id.desc()).limit(size).offset(size * (page - 1)))), total
 
 
 def beside(db: Session, post: Post, text: str, user: User | None) -> tuple[Post | None, Post | None]:

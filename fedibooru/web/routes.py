@@ -311,6 +311,24 @@ def catalog(request: Request, handle: str, q: str = "", page: int = 1, user: Use
                   wiki=wiki if wiki and wiki.text else None, wiki_name=wiki_name)
 
 
+@router.get("/b/{handle}/posts/{numbers}")
+def chosen_posts(request: Request, handle: str, numbers: str, page: int = 1, user: User | None = Depends(current_user),
+                 db: Session = Depends(get_db)):
+    """Posts by number, as in /posts/8-10 or /posts/8,9,12: where uploading several leads."""
+    from .. import alike
+    booru, page = booru_at(request, db, user, handle), min(max(page, 1), 100_000)
+    if (result := search.by_number(db, numbers, booru, user, page)) is None:
+        raise ServiceError("There's no such page.", 404)
+    found, total = result
+    mine = [p for p in found if user and p.uploader_id == user.id][:MOST_AT_ONCE]
+    like = [(p, other, d) for p in mine for other, d in alike.near(db, p, alike.VERY)[:1]
+            if other.status == "live" and other.number < p.number] if booru.local else []
+    return render(request, "posts.html", user, booru=booru, posts=found, total=total, page=page, q=f"id:{numbers}", size=booru.page_size,
+                  side=search.tags_among(db, found), follow=boorus.following(db, user, booru),
+                  moderates=boorus.moderates(db, user, booru), bulk=posts.may_bulk(db, user, booru),
+                  chosen=f"{booru.catalog}/{numbers}", held=sum(p.status == "held" for p in found), like=like, alike_words=alike.words)
+
+
 @router.get("/b/{handle}/random")
 def booru_random(request: Request, handle: str, q: str = "", user: User | None = Depends(current_user), db: Session = Depends(get_db)):
     return _random(db, booru_at(request, db, user, handle), q, user)
@@ -585,7 +603,7 @@ def upload(request: Request, handle: str, picture: list[UploadFile] = File(...),
     if len(picture) > MOST_AT_ONCE:
         return render(request, "upload.html", user, status=400, booru=booru, form=form,
                       problem=f"That's more than {MOST_AT_ONCE} pictures. Send them in smaller groups.")
-    results, status = [], 200
+    results, numbers, status = [], [], 200
     for i, one in enumerate(picture):
         more = each[i] if i < len(each) else ""
         try:
@@ -621,9 +639,12 @@ def upload(request: Request, handle: str, picture: list[UploadFile] = File(...),
                                "which is here already. If it's a copy, you can remove yours from its page.")
             return JSONResponse({"go": go_to}) if script else go(go_to)
         results.append((one.filename or f"Picture {i + 1}", go_to, note))
+        numbers.append(None if isinstance(made, Proposal) else made.number)
         status = 200
+    if all(r[1] for r in results):                          # none went wrong: on to what was added
+        return go(f"{booru.catalog}/{','.join(map(str, numbers))}" if None not in numbers else "/sent")
     return render(request, "upload.html", user, status=200 if any(r[1] for r in results) else status, booru=booru,
-                  results=results, form=form if not all(r[1] for r in results) else None)
+                  results=results, form=form)
 
 
 # ---- running a booru -----------------------------------------------------------------------------------------

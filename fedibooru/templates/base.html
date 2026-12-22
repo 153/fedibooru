@@ -20,8 +20,8 @@
 {% block header %}<header class="site{{ ' in-booru' if booru }}">
   {% if booru %}
   <div class="brands">
-    <a href="{{ booru.path }}" tabindex="-1" aria-hidden="true">{% if booru.logo_src %}<img class="logo" src="{{ booru.logo_src }}" alt="">{% else %}<span class="logo letter">{{ booru.title[0]|upper }}</span>{% endif %}</a>
-    <div><a class="brand" href="{{ booru.path }}">{{ booru.title }}</a>
+    <a href="{{ booru.catalog }}" tabindex="-1" aria-hidden="true">{% if booru.logo_src %}<img class="logo" src="{{ booru.logo_src }}" alt="">{% else %}<span class="logo letter">{{ booru.title[0]|upper }}</span>{% endif %}</a>
+    <div><a class="brand" href="{{ booru.catalog }}">{{ booru.title }}</a>
       <span class="server">{% if not booru.local %}{{ booru.domain }}, seen {% endif %}on <a href="/">{{ settings.name }}</a></span></div>
   </div>
   {% else %}<a class="brand" href="/">{{ settings.name }}</a>{% endif %}

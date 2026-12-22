@@ -19,10 +19,12 @@
     <a href="{{ booru.path }}/wiki/{{ wiki_name|urlencode }}">{{ 'Read more' if wiki.text|length > 400 else 'About ' ~ wiki_name|words }}</a></div>
   {% endif %}
   <p class="meta results">{% if total > 10000 %}More than 10,000 posts{% else %}{{ many(total, 'post', 'posts') }}{% endif %}{% if q %} for <strong>{{ q }}</strong>{% endif %}
-    {% if user is none or user.show_rating == 'safe' %}{% if settings.max_rating != 'safe' %}, showing safe ones only{% endif %}{% endif %}
+    {% if not chosen and (user is none or user.show_rating == 'safe') %}{% if settings.max_rating != 'safe' %}, showing safe ones only{% endif %}{% endif %}
     {% if posts %}<span class="sep">·</span> <a href="{{ link_to((booru.path if booru else '') ~ '/random', q=q) }}">Random post</a>{% endif %}
     {% if wiki_name and not wiki %}<span class="sep">·</span> <a href="{{ booru.path }}/wiki/{{ wiki_name|urlencode }}">Wiki</a>{% endif %}
     <span class="sep">·</span> <a href="{{ link_to((booru.path if booru else '') ~ '/feed.atom', q=q) }}" title="Atom feed of the newest safe posts{{ ' in this search' if q }}">Feed</a></p>
+  {% if held %}<p class="flash">{{ 'It waits' if held == 1 and total == 1 else 'One of them waits' if held == 1 else 'They wait' if held == total else held ~ ' of them wait' }} for a moderator, and until then only the uploader and the moderators see {{ 'it' if held == 1 else 'them' }}.</p>{% endif %}
+  {% for p, other, d in like %}<p class="flash"><a href="{{ p.path }}">Post {{ p.number }}</a> looks like <a href="{{ other.path }}">post {{ other.number }}</a> ({{ alike_words(d) }}). If it's a copy, you can remove it from its page.</p>{% endfor %}
   {% if bulk and posts %}<details class="panel bulk"><summary>Change tags on several posts</summary>
   <form method="post" action="{{ booru.path }}/bulk-tags" id="bulk" class="stack">{{ token(csrf) }}
     <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="page" value="{{ page }}">
@@ -37,6 +39,6 @@
   {% if posts %}{{ grid(posts, q, show_booru=not booru, pick="bulk" if bulk else "") }}
   {% elif q %}<p class="empty">Nothing has all of that. Try fewer tags, or see <a href="/help">how searching works</a>.</p>
   {% else %}<p class="empty">No posts yet.{% if booru %} <a href="{{ booru.path }}/upload">Add the first picture.</a>{% endif %}</p>{% endif %}
-  {{ pager(path, page, total, size, q) }}
+  {{ pager(chosen or path, page, total, size, '' if chosen else q) }}
 </div>
 {% endblock %}

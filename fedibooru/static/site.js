@@ -90,6 +90,16 @@ function suggestTags(field) {
 }
 document.querySelectorAll("[data-tags]").forEach(suggestTags);
 
+// 8, 9, 10 and 12 as 8-10,12.
+function ranges(numbers) {
+  const runs = [];
+  for (const n of [...numbers].sort((a, b) => a - b)) {
+    if (runs.length && runs.at(-1)[1] === n - 1) runs.at(-1)[1] = n;
+    else runs.push([n, n]);
+  }
+  return runs.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(",");
+}
+
 // Uploads: pictures chosen, dropped anywhere on the page or pasted are shown first, then sent one at a time, so that
 // each can be as big as the server takes and says for itself how it went.
 function uploader(form) {
@@ -248,6 +258,7 @@ function uploader(form) {
         link.textContent = got.number ? `Added as post ${got.number}` : "Sent";
         entry.status.replaceChildren(link, got.note ? ". " + got.note : "");
         entry.item.classList.add("done");
+        Object.assign(entry, { go: got.go, number: got.number });
         entry.more.disabled = true;
         entry.remove.hidden = true;
         chosen = chosen.filter((c) => c !== entry);
@@ -257,6 +268,12 @@ function uploader(form) {
         say(entry, got.problem, true);
         if (got.stop) break;
       }
+    }
+    if (!failed) {                                          // on to what was added: a page of just those
+      const numbers = finished.map((c) => c.number);
+      location.href = finished.length === 1 || !numbers.every(Boolean) ? finished[0].go
+        : location.pathname.replace(/upload$/, "posts/") + ranges(numbers);
+      return;
     }
     const left = ready.length - added - failed;
     progress.textContent = [added && `${added} added.`, failed && `${failed} couldn't be.`, left && `${left} still to send.`]

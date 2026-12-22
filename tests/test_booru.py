@@ -1743,3 +1743,34 @@ def found_tags(path):
 def func_count():
     from sqlalchemy import func
     return func.count()
+
+
+def test_several_uploads_lead_to_them(ann, bob, guest):
+    b = ann.booru()
+    ann.upload(b, "old")
+    def send(who, booru, *pictures, rating="safe"):
+        return who.post(f"/b/{booru}/upload", tags="cat", rating=rating, files=[("picture", (f"{i}.png", p, "image/png")) for i, p in enumerate(pictures)])
+    r = send(ann, b, picture(), picture())
+    assert r.status_code == 303 and r.headers["location"] == f"/b/{b}/posts/2,3"
+    def shown(who, path):
+        return re.findall(r'alt="Post (\d+)"', who.get(path))
+    assert shown(guest, f"/b/{b}/posts/2,3") == shown(guest, f"/b/{b}/posts/2-3") == shown(guest, f"/b/{b}/posts/3-2") == ["3", "2"]
+    assert shown(guest, f"/b/{b}/posts/1,3-9") == ["3", "1"] and found(b, "id:1,3") == [3, 1] and found(b, "id:>=2 -id:3") == [2]
+    assert "2 posts</" not in guest.get(f"/b/{b}/posts/2-3") and "2 posts for" in guest.get(f"/b/{b}/posts/2-3")
+    guest.get(f"/b/{b}/posts/cat", 404)
+    guest.get(f"/b/{b}/posts/2-", 404)
+    assert guest.c.get(f"/b/{b}/posts/2.json").json()["id"]                          # the API's address still is the API's
+    # Their own are shown whatever the rating, and while they wait; not to others.
+    r = send(ann, b, picture(), picture(), rating="explicit")
+    assert shown(ann, r.headers["location"]) == ["5", "4"] and shown(guest, r.headers["location"]) == []
+    held = ann.booru(policy="review")
+    r = send(bob, held, picture(), picture())
+    assert shown(bob, r.headers["location"]) == shown(ann, r.headers["location"]) == ["2", "1"] and shown(guest, r.headers["location"]) == []
+    assert "They wait for a moderator" in bob.get(r.headers["location"])
+    # A look-alike is pointed out, and the booru's name leads to its posts.
+    alike = ann.booru()
+    ann.upload(alike, "cat", data=_pattern(11))
+    r = send(ann, alike, _pattern(11, (320, 240)), _pattern(12))
+    page = ann.get(r.headers["location"])
+    assert f'<a href="/b/{alike}/2">Post 2</a> looks like <a href="/b/{alike}/1">post 1</a>' in page
+    assert f'<a class="brand" href="/b/{alike}/posts">' in page
