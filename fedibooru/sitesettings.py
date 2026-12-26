@@ -61,6 +61,11 @@ SECTIONS: dict[str, tuple[str, str, list[Field]]] = {
     "uploads": ("Uploads", "", [
         Field("newcomer_uploads", "Approved uploads before someone's posts no longer wait",
               "In boorus where newcomers' first posts wait for a moderator.", low=0, high=1000),
+        Field("trust_removals", "Removed uploads, of someone's last 10, before their posts wait again",
+              "In the same boorus. Copies, and posts people remove themselves, don't count. 0: they never wait again.", low=0, high=10),
+        Field("newcomer_waiting", "Posts someone can have waiting at once",
+              "For people whose posts wait for a moderator, in each booru. Each approved post adds one and each removed one takes "
+              "one away. 0: no limit.", low=0, high=1000),
         Field("upload_max_mb", "Largest file, in MB", low=1, high=2000),
         Field("person_storage_mb", "Space for one person's uploads, in MB", "0: no limit.", low=0, high=10_000_000),
         Field("booru_storage_mb", "Space for one booru, in MB", "0: no limit.", low=0, high=10_000_000),

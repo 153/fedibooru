@@ -1955,3 +1955,70 @@ def test_who_may_suggest(admin, ann, bob, guest):
     page = guest.get(path)
     assert "buy now" not in page and "<strong>0</strong> for" in page and "Turned down" in guest.get(spam)
     assert suggest(bob, b, "alias", "x", "y").status_code == 403                                # banned
+
+
+def test_trust_is_earned_and_lost(ann, bob, guest):
+    b = ann.booru(policy="review")
+    page = lambda: html.unescape(bob.get(f"/b/{b}/upload"))
+    status = lambda path: load(path)[0].status
+    def removed(path, **more):
+        ann.post(f"{path}/remove", page="/help", reason="Blurry", **more)
+    assert "After 3 approved posts, yours won't wait" in page() and "up to 5 waiting at once" in page()
+    first = bob.upload(b)
+    assert "You have 1 of up to 5 waiting" in page() and "New to this booru" in ann.get(f"/b/{b}/review")
+    ann.post(f"{first}/approve")
+    assert "After 2 more approved posts" in page() and "You can have up to 6" in page()
+    for _ in range(2):
+        ann.post(f"{bob.upload(b)}/approve")
+    assert "before they're shown" not in page()
+    # Two removed ones are forgiven, and so are any that they remove themselves.
+    live = [bob.upload(b) for _ in range(5)]
+    assert {status(p) for p in live} == {"live"}
+    removed(live[0])
+    removed(live[1])
+    bob.post(f"{live[2]}/remove", page="/help")
+    assert status(bob.upload(b)) == "live"
+    removed(live[3])                                                       # the third of the last eight
+    assert "because 3 of your last 8 were removed" in page()
+    waits = bob.upload(b)
+    assert status(waits) == "held"
+    review = ann.get(f"/b/{b}/review")
+    assert "5 posts of theirs are up here, and 3 of their last 8 were removed" in review
+    more = int(re.search(r"After (\d+) more approved", page()).group(1))
+    for i in range(more):                                                  # earned back, as soon as the page said
+        assert status(waits) == "held"
+        ann.post(f"{waits}/approve", page="/help")
+        waits = bob.upload(b)
+    assert status(waits) == "live" and "before they're shown" not in page()
+
+
+def test_trust_ignores_copies_and_open_boorus(ann, bob):
+    b, data = ann.booru(policy="review"), _pattern(41)
+    ann.post(f"/b/{b}/role", page="/help", who=bob.name, role="approved")
+    for _ in range(4):                                                     # approved by hand: trusted whatever happens
+        ann.post(f"{bob.upload(b)}/remove", page="/help", reason="No")
+    assert load(bob.upload(b))[0].status == "live"
+    ann.post(f"/b/{b}/role", page="/help", who=bob.name, role="")
+    assert load(bob.upload(b))[0].status == "held"
+    open_one = ann.booru(policy="anyone")
+    for _ in range(4):
+        ann.post(f"{bob.upload(open_one)}/remove", page="/help", reason="No")
+    assert load(bob.upload(open_one))[0].status == "live"
+    copies = ann.booru(policy="anyone")
+    ann.upload(copies, "cat", data=data)
+    copy = bob.upload(copies, "cat", data=_pattern(41, (320, 240)))
+    ann.post(f"/b/{copies}/alike", page=f"/b/{copies}/alike", action="remove", keep="1", post=["2"], group=["1", "2"])
+    assert load(copy)[0].status == "removed" and not load(copy)[0].taken_down
+
+
+def test_a_newcomer_cannot_fill_the_queue(ann, bob):
+    b = ann.booru(policy="review")
+    waiting = [bob.upload(b) for _ in range(5)]
+    assert "as many as you can have" in bob.get(f"/b/{b}/upload")
+    r = bob.post(f"/b/{b}/upload", tags="x", rating="safe", files={"picture": ("x.png", picture(), "image/png")})
+    assert r.status_code == 429 and "waiting for a moderator here" in r.text
+    ann.post(f"{waiting[0]}/remove", page="/help", reason="Blurry")        # one fewer waits, and one fewer may
+    bob.upload(b, status=429)
+    ann.post(f"{waiting[1]}/approve", page="/help")
+    bob.upload(b)
+    ann.upload(b)                                                          # moderators aren't held to it

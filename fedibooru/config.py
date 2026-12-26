@@ -31,6 +31,8 @@ DEFAULTS: dict[str, Any] = {
     "booru_creation": "members",  # or "admins"
     "boorus_per_day": 3,
     "newcomer_uploads": 3,        # approved uploads to a booru before someone is no longer reviewed there
+    "trust_removals": 3,          # this many of someone's last 10 uploads to a booru removed, and they're reviewed again; 0: never
+    "newcomer_waiting": 5,        # posts someone who's reviewed can have waiting in a booru, to begin with; 0: no limit
     "upload_max_mb": 10,
     "person_storage_mb": 1000,    # 0: no limit
     "booru_storage_mb": 10000,    # 0: no limit
@@ -120,6 +122,8 @@ class Settings:
     booru_creation: str
     boorus_per_day: int
     newcomer_uploads: int
+    trust_removals: int
+    newcomer_waiting: int
     upload_max_mb: int
     person_storage_mb: int
     booru_storage_mb: int

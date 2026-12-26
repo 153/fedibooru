@@ -682,7 +682,7 @@ def follow(request: Request, handle: str, action: str = Form("follow"), user: Us
 def upload_page(request: Request, handle: str, user: User = Depends(require_user), db: Session = Depends(get_db)):
     booru = booru_at(request, db, user, handle)
     boorus.may_upload(db, user, booru)
-    return render(request, "upload.html", user, booru=booru, newcomer=booru.local and not boorus.known(db, user, booru))
+    return render(request, "upload.html", user, booru=booru, standing=boorus.standing(db, user, booru) if booru.local else None)
 
 
 MOST_AT_ONCE = 50      # without the page's script; with it, each picture comes on its own
@@ -729,7 +729,7 @@ def upload(request: Request, handle: str, picture: list[UploadFile] = File(...),
             if isinstance(made, Proposal):
                 flash(request, f"Your picture is on its way to {booru.domain}.")
             elif made.status == "held":
-                flash(request, "Thank you! A moderator looks at newcomers' posts before they're shown.")
+                flash(request, "Thank you! A moderator looks at it before it's shown.")
             if like:
                 flash(request, f"It looks {'just' if like[0][1] <= alike.SAME else 'very'} like post {like[0][0].number}, "
                                "which is here already. If it's a copy, you can remove yours from its page.")
@@ -949,6 +949,7 @@ def review_page(request: Request, handle: str, user: User = Depends(require_user
     from .. import notes
     held, talk = posts.waiting(db, booru), comments.waiting(db, booru)
     counts: dict[int, list] = {}
+    standings = {p.uploader_id: boorus.standing(db, p.uploader, booru) for p in {p.uploader_id: p for p in held if p.uploader}.values()}
     for who in [p.uploader for p in held] + [c.author for c in talk]:
         if who is not None:
             counts.setdefault(who.id, [who, 0])[1] += 1
@@ -958,7 +959,7 @@ def review_page(request: Request, handle: str, user: User = Depends(require_user
                   reasons=reasons_of(booru), look_alikes={p.id: alike.near(db, p, alike.VERY)[:3] for p in held}, alike_words=alike.words,
                   comments=talk, flagged=len(flags.waiting(db, [booru.id])),
                   senders=sorted((tuple(v) for v in counts.values()), key=lambda v: -v[1]),
-                  note_counts=notes.counts(db, booru, counts))
+                  note_counts=notes.counts(db, booru, counts), standings=standings)
 
 
 @router.post("/b/{handle}/review", dependencies=FORM)
@@ -1029,7 +1030,7 @@ def look_alikes_act(request: Request, handle: str, action: str = Form(""), keep:
     if action == "remove":
         for copy in ticked:
             alike.fold_into(db, user, kept, copy)
-            posts.remove(db, user, copy, f"A copy of post {kept.number}.", quiet=True)
+            posts.remove(db, user, copy, f"A copy of post {kept.number}.", quiet=True, counts=False)
         boorus.log(db, booru, user, f"removed {many(len(ticked), 'copy', 'copies')} of post {kept.number}: "
                    + ", ".join(str(p.number) for p in ticked))
         db.commit()

@@ -10,7 +10,11 @@
 {% if results %}<ul class="results" role="status">{% for name, path, note in results %}
   <li>{% if path %}<a href="{{ path }}">{{ name }}</a> is added.{% if note %} {{ note }}{% endif %}{% else %}<span class="bad">{{ name }}: {{ note }}</span>{% endif %}</li>{% endfor %}
 </ul>{% if form %}<p>Choose the ones that weren't added again before you resend.</p>{% endif %}{% endif %}
-{% if newcomer %}<p>A moderator looks at your first few posts here before they're shown.</p>{% endif %}
+{% if standing and not standing.trusted %}<div class="tip standing"><p>{% if standing.held_back %}A moderator looks at your posts here before they're shown, for now.
+  {%- elif standing.lost %}A moderator looks at your posts here before they're shown, because {{ standing.removed }} of your last {{ standing.recent }} {{ 'was' if standing.removed == 1 else 'were' }} removed. After {{ many(standing.more, 'more approved post', 'more approved posts') }}, yours won't wait any more.
+  {%- else %}A moderator looks at your first posts here before they're shown. After {{ many(standing.more, 'more approved post' if standing.approved else 'approved post', 'more approved posts' if standing.approved else 'approved posts') }}, yours won't wait any more.{% endif %}</p>
+  {% if standing.waiting %}<p>{% if standing.full %}You have {{ standing.waiting }} waiting now, which is as many as you can have. You can add more when some have been looked at.{% else %}You have {{ standing.waiting }}{% if standing.most %} of up to {{ standing.most }}{% endif %} waiting now.{% endif %}</p>
+  {% elif standing.most %}<p>You can have up to {{ standing.most }} waiting at once.</p>{% endif %}</div>{% endif %}
 {% if not booru.local %}<p>This booru is on {{ booru.domain }}. Your pictures are sent there, and its moderators decide.</p>{% endif %}
 <form method="post" enctype="multipart/form-data" class="stack" data-upload data-most="{{ settings.upload_max_bytes }}" data-booru="{{ booru.handle }}"{% if booru.local %} data-local{% endif %}>{{ token(csrf) }}
   <div class="drop">

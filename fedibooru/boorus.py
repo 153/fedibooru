@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 from datetime import timedelta
 
 from sqlalchemy import func, select
@@ -258,15 +259,59 @@ def read_only_message() -> str:
     return "This server is read-only for now." + (f" {settings.notice}" if settings.notice else "")
 
 
+TRUST_WINDOW = 10              # how many of someone's latest uploads their standing looks at
+
+
+@dataclass
+class Standing:
+    """Whether someone's uploads to a booru here are shown at once, and if not, what would change that."""
+    trusted: bool
+    held_back: bool = False        # everything of theirs waits for now, whatever they've done
+    lost: bool = False             # they were trusted, or would be, but for what was removed
+    approved: int = 0              # of theirs that are up here
+    recent: int = 0                # how many of their latest uploads have been decided, up to TRUST_WINDOW
+    removed: int = 0               # how many of those a moderator removed
+    more: int = 0                  # approved posts still needed
+    waiting: int = 0
+    most: int = 0                  # that may wait at once; 0: no limit
+
+    @property
+    def full(self) -> bool:
+        return not self.trusted and bool(self.most) and self.waiting >= self.most
+
+
+def standing(db: Session, user: User, booru: Booru) -> Standing:
+    """Trust grows with approved uploads and goes with removed ones, in each booru by itself. It's only looked at where
+    newcomers' posts wait. Moderators can trust someone for good by approving them in the booru's settings."""
+    back = held_back(db, user, booru)
+    if not back and (booru.upload_policy == "anyone" or moderates(db, user, booru) or role(db, booru, user) in ("moderator", "approved")):
+        return Standing(trusted=True)
+    theirs = (Post.booru_id == booru.id, Post.uploader_id == user.id)
+    counts = dict(db.execute(select(Post.status, func.count()).where(*theirs, Post.status.in_(("live", "held"))).group_by(Post.status)).all())
+    approved, waiting = counts.get("live", 0), counts.get("held", 0)
+    latest = list(db.scalars(select(Post.taken_down).where(*theirs, (Post.status == "live") | Post.taken_down)
+                             .order_by(Post.id.desc()).limit(TRUST_WINDOW)))         # the newest first
+    few, limit = max(settings.newcomer_uploads - approved, 0), settings.trust_removals
+    after = 0                      # approved posts until few enough of the latest are removed ones
+    while limit and sum(latest[:TRUST_WINDOW - after]) >= limit:
+        after += 1
+    removed, more = sum(latest), max(few, after)
+    most = max(settings.newcomer_waiting + (len(latest) - removed) - removed, 1) if settings.newcomer_waiting else 0
+    return Standing(trusted=not back and not more, held_back=back, lost=after > 0, approved=approved, recent=len(latest),
+                    removed=removed, more=more, waiting=waiting, most=most)
+
+
 def known(db: Session, user: User, booru: Booru) -> bool:
     """Whether their uploads needn't wait for a moderator."""
-    if held_back(db, user, booru):
-        return False
-    if booru.upload_policy == "anyone" or moderates(db, user, booru) or role(db, booru, user) in ("moderator", "approved"):
-        return True
-    live = db.scalar(select(func.count()).select_from(Post).where(
-        Post.booru_id == booru.id, Post.uploader_id == user.id, Post.status == "live")) or 0
-    return live >= settings.newcomer_uploads
+    return standing(db, user, booru).trusted
+
+
+def check_room(db: Session, user: User, booru: Booru) -> None:
+    """Nobody can fill the review queue by themself."""
+    now = standing(db, user, booru)
+    if now.full:
+        raise ServiceError(f"You have {now.waiting} post{'' if now.waiting == 1 else 's'} waiting for a moderator here, which is as many as you can "
+                           "have for now. Try again when some have been looked at.", 429)
 
 
 def heard(db: Session, user: User, booru: Booru) -> bool:

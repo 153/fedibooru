@@ -222,6 +222,7 @@ class Post(Base):
     uploader_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
     status: Mapped[str]                                            # live, held, removed
     reason: Mapped[str] = mapped_column(default="")                # why it was removed
+    taken_down: Mapped[bool] = mapped_column(default=False, server_default="0")   # by a moderator, and it counts: see boorus.standing
     sha256: Mapped[str] = mapped_column(index=True)
     md5: Mapped[str | None] = mapped_column(index=True)            # what other booru software knows files by
     ext: Mapped[str]

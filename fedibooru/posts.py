@@ -122,6 +122,7 @@ def add(db: Session, user: User, booru: Booru, picture: files.Picture, names: di
     artists.refuse_dnp(db, booru, names)
     filters.refuse(db, user, booru, " ".join(names), source, description)
     check_quality(db, user, booru, picture.width, picture.height, names, source)
+    boorus.check_room(db, user, booru)
     _check_file(db, booru, user, picture)
     files.save(picture)
     number = db.scalar(update(Booru).where(Booru.id == booru.id).values(last_number=Booru.last_number + 1)
@@ -435,9 +436,10 @@ def can_remove(db: Session, user: User | None, post: Post) -> bool:
             or (post.booru.local and post.uploader_id == user.id))
 
 
-def remove(db: Session, user: User, post: Post, reason: str = "", ban: str = "", quiet: bool = False, tell: bool = True) -> None:
+def remove(db: Session, user: User, post: Post, reason: str = "", ban: str = "", quiet: bool = False, tell: bool = True,
+           counts: bool = True) -> None:
     """`ban`: "booru" or "server", to keep the picture from coming back. `quiet`: the caller logs it. `tell`: the
-    uploader is told, if a moderator did it."""
+    uploader is told, if a moderator did it. `counts`: against the uploader's standing in the booru."""
     from .ap import outbound
     booru = post.booru
     if not can_remove(db, user, post):
@@ -458,6 +460,7 @@ def remove(db: Session, user: User, post: Post, reason: str = "", ban: str = "",
         db.add(BannedFile(sha256=post.sha256, booru_id=None if ban == "server" else booru.id, user_id=user.id, post_id=post.id,
                           reason=clean_text(reason, 300)))
     held, reason = post.status == "held", clean_text(reason, 500)
+    post.taken_down = counts and post.uploader_id != user.id
     _remove_one(db, post, reason or ("Removed by the uploader." if post.uploader_id == user.id else "Removed by a moderator."))
     if tell:
         from . import notices

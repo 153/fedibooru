@@ -20,6 +20,7 @@
 {% for p in posts %}<div class="waiting review-card" data-card><input type="checkbox" name="post" value="{{ p.number }}" form="bulk" aria-label="Tick post {{ p.number }}">
   <a class="look" href="{{ p.path }}">{% if p.kind == 'picture' %}<img src="{{ p.file_src }}" alt="Post {{ p.number }}" loading="lazy">{% else %}<img src="{{ p.thumb_src }}" alt="Post {{ p.number }}, a {{ p.kind }}">{% endif %}</a>
   <div class="about"><p>{{ person(p.uploader) }}, {{ when(p.published_at) }}, rated <strong>{{ p.rating }}</strong>{% if p.width %} · {{ p.width }} × {{ p.height }}{% endif %}</p>
+  {% set s = standings.get(p.uploader_id) %}{% if s %}<p class="meta">{% if s.approved or s.removed %}{{ many(s.approved, 'post', 'posts') }} of theirs {{ 'is' if s.approved == 1 else 'are' }} up here{% if s.removed %}, and {{ s.removed }} of their last {{ s.recent }} {{ 'was' if s.removed == 1 else 'were' }} removed{% endif %}{% else %}New to this booru{% endif %}</p>{% endif %}
   <p>{% for t in tags_of[p.id] %}<span class="tag-{{ t.type }}">{{ t.name|words }}</span>{{ ', ' if not loop.last }}{% else %}<span class="meta">No tags</span>{% endfor %}</p>
   {% if p.source %}<p class="meta">From {{ p.source|truncate(80) }}</p>{% endif %}
   {% if look_alikes[p.id] %}<p class="looks-like">Looks like {% for o, d in look_alikes[p.id] %}<a href="{{ o.path }}">post {{ o.number }}</a>{% if o.status == 'held' %} (waiting too){% endif %} ({{ alike_words(d) }}){{ ', ' if not loop.last }}{% endfor %}.

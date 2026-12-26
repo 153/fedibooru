@@ -40,6 +40,10 @@ to it with the account they already have.
 - Users and boorus share one pool of names. Names can't be changed, and a deleted one is never reused.
 - Each has a name, description, logo, accent colour, rules, and a rating limit (section 6).
 - Who can upload: **anyone with an account**, **review newcomers** (the default), or **approved people only**.
+- With review, trust is earned and lost in each booru by itself. Someone's posts stop waiting after 3 approved ones, and
+  wait again if moderators removed 3 of their last 10. Copies and posts people remove themselves don't count. While
+  they wait, a person can have 5 posts in the queue, one more for each approved post and one less for each removed one.
+  Admins can change these numbers, and moderators can approve someone for good.
 - Each booru has its own tags. `jaguar` can be a cat in one and a car in another.
 - The server's front page lists its boorus and can search all of them.
 - A moderator can download a whole booru, files included, and restore it elsewhere. **Not built yet.**

@@ -22,6 +22,8 @@
 # booru_creation = "members"     # or "admins"
 # boorus_per_day = 3             # per member
 # newcomer_uploads = 3           # approved uploads to a booru before someone is no longer reviewed there
+# trust_removals = 3             # this many of someone's last 10 uploads there removed, and they're reviewed again; 0: never
+# newcomer_waiting = 5           # posts someone who's reviewed can have waiting there, to begin with; 0: no limit
 # upload_max_mb = 10             # per picture
 # person_storage_mb = 1000       # for everything one person has uploaded here; 0: no limit
 # booru_storage_mb = 10000       # for each booru; 0: no limit
