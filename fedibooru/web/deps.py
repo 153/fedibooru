@@ -15,7 +15,7 @@ from markupsafe import Markup
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import __version__, boorus, reports, tags
+from .. import __version__, boorus, reports, subdomains, tags
 from ..config import RATINGS, settings
 from ..db import SessionLocal, get_db
 from ..models import Booru, Comment, Post, User, utcnow
@@ -32,8 +32,8 @@ def look_of(request: Request, user: User | None) -> tuple[str, str | None]:
     from .. import themes
     if user is not None and user.local:
         return themes.valid(user.theme) or "auto", themes.valid_accent(user.accent)
-    return (themes.valid(request.cookies.get(THEME_COOKIE)) or themes.valid(request.cookies.get("mode")) or "auto",
-            themes.valid_accent(request.cookies.get(ACCENT_COOKIE)))
+    return (themes.valid(request.cookies.get(subdomains.cookie_name(THEME_COOKIE))) or themes.valid(request.cookies.get("mode")) or "auto",
+            themes.valid_accent(request.cookies.get(subdomains.cookie_name(ACCENT_COOKIE))))
 
 
 class LoginRequired(Exception):
@@ -89,6 +89,8 @@ def address(request: Request) -> str:
 def safe_path(path: str | None) -> str:
     """Somewhere on this site to go back to."""
     path = path or "/"
+    if subdomains.is_ours(path):
+        return path
     return path if path.startswith("/") and not path.startswith(("//", "/\\")) and "\n" not in path else "/"
 
 
@@ -141,7 +143,7 @@ def boorus_of(user: User):
 templates.env.filters.update(ago=ago, size=size, full_time=lambda dt: f"{dt:%Y-%m-%d %H:%M} UTC" if dt else "",
                              text=lambda value, path="": Markup(to_html(value or "", path)),
                              words=lambda name: name.replace("_", " "))
-templates.env.globals.update(static_url=static_url, settings=settings, version=__version__, many=many, link_to=link_to,
+templates.env.globals.update(static_url=static_url, short_address=subdomains.address, settings=settings, version=__version__, many=many, link_to=link_to,
                              RATINGS=RATINGS, TAG_TYPES=tags.TYPES, UPLOAD_POLICIES=boorus.UPLOAD_POLICIES,
                              COMMENT_POLICIES=boorus.COMMENT_POLICIES, ACCENTS=boorus.ACCENTS, ROLES=boorus.ROLES,
                              REPORT_KINDS=reports.KINDS)

@@ -4,6 +4,7 @@
 {% block content %}<h1>About {{ booru.title }}</h1>
 {% if booru.description %}<div class="text">{{ booru.description|text(booru.path) }}</div>{% endif %}
 <dl class="details"><dt>Address</dt><dd>{{ booru.address }}</dd>
+{% if short_address(booru, booru.path) %}<dt>Short link</dt><dd><a href="{{ short_address(booru, booru.path) }}">{{ short_address(booru, booru.path).split('://')[1].rstrip('/') }}</a></dd>{% endif %}
 <dt>Uploads</dt><dd>{{ UPLOAD_POLICIES[booru.upload_policy] }}</dd><dt>Comments</dt><dd>{{ COMMENT_POLICIES[booru.comment_policy] }}</dd>
 <dt>Ratings</dt><dd>Up to {{ booru.max_rating }}</dd>
 {% if booru.local %}<dt>Moderators</dt><dd>{% for m in moderators %}{{ person(m) }}{{ ', ' if not loop.last }}{% endfor %}</dd>{% else %}<dt>Runs on</dt><dd><a href="{{ booru.url }}">{{ booru.domain }}</a></dd>{% endif %}</dl>

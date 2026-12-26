@@ -16,6 +16,7 @@ from .config import RATINGS, settings
 from .errors import ServiceError
 from .models import Booru, Comment, Follow, KeyValue, LogEntry, Post, Role, User, utcnow
 from .security import generate_keypair, valid_name
+from .subdomains import RESERVED
 from .text import clean_line, clean_text
 
 PROTOCOL = 1
@@ -49,6 +50,8 @@ def create(db: Session, user: User, name: str, title: str, description: str = ""
         raise ServiceError("Only admins can start boorus on this server.", 403)
     if not valid_name(name):
         raise ServiceError("A booru's name is 2 to 32 characters: a-z, 0-9 and _.")
+    if name in RESERVED:
+        raise ServiceError(f"No booru can use the name {name}, because it could be mistaken for the server itself. Pick another one.")
     from .filters import refuse
     refuse(db, user, None, name.replace("_", " "), title, description, queue=False)
     check_name_free(db, name)

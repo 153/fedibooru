@@ -13,7 +13,8 @@ from sqlalchemy import select
 
 from conftest import csrf_of, picture
 from fedibooru import files, posts, search, tags
-from fedibooru.app import app
+from fedibooru import subdomains
+from fedibooru.app import app, create_app
 from fedibooru.config import settings
 from fedibooru.db import SessionLocal
 from fedibooru.errors import ServiceError
@@ -2022,3 +2023,94 @@ def test_a_newcomer_cannot_fill_the_queue(ann, bob):
     ann.post(f"{waiting[1]}/approve", page="/help")
     bob.upload(b)
     ann.upload(b)                                                          # moderators aren't held to it
+
+
+# ---- subdomains ----------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def short(ann, monkeypatch):
+    """A browser on a server with subdomains, and a booru there."""
+    monkeypatch.setattr(settings, "base_url", "http://booru.test")
+    red = ann.booru(f"red_hat{next(_n)}")
+    post = ann.upload(red, "cat")
+    monkeypatch.setattr(settings, "subdomains", True)
+    with TestClient(create_app(), base_url="http://booru.test", follow_redirects=False) as c:
+        yield c, red, f"http://{red.replace('_', '-')}.booru.test", post.split("?")[0].rsplit("/", 1)[1]
+
+
+def test_a_booru_at_its_subdomain(short):
+    c, red, at, n = short
+    page = c.get(f"{at}/{n}")
+    assert page.status_code == 200 and int(page.headers["content-length"]) == len(page.content)
+    assert f'<link rel="canonical" href="{at}/{n}">' in page.text
+    assert 'href="/posts"' in page.text and not re.search(r'(href|src|action)="/b/', page.text)       # its own links are short
+    assert 'href="http://booru.test/about"' in page.text                       # the site's lead there
+    assert 'src="/static/site.js' in page.text and c.get(f"{at}/static/site.js").status_code == 200
+    assert c.get(re.search(r'src="(/(?:file|thumb)/[^"]+)"', page.text)[1]).status_code == 200
+    for path in ("/", "/posts", "/posts?q=cat", "/tags", "/about", "/comments", "/pools", "/stats", "/feed.atom", "/posts.json", "/style.css"):
+        assert c.get(at + path).status_code == c.get(f"/b/{red}{path}".rstrip("/")).status_code == 200, path
+    assert c.get(f"{at}/random").headers["location"] == f"/{n}"
+    assert c.get(f"{at}/999").status_code == 404
+    # The long address works as before, and its links stay long.
+    long = c.get(f"/b/{red}/{n}")
+    assert long.status_code == 200 and f'href="/b/{red}/posts"' in long.text and f'href="{at}/{n}"' in long.text
+
+
+def test_subdomains_send_the_rest_to_the_main_address(short):
+    c, red, at, n = short
+    def leads(url, **headers):
+        r = c.get(url, headers=headers)
+        assert r.status_code == 302, (url, r.status_code)
+        return r.headers["location"]
+    assert leads(f"{at}/b/{red}/{n}?q=cat") == f"/{n}?q=cat"
+    assert leads(f"{at}/b/{red}") == "/"
+    for path in ("/messages", "/u/ann", "/b/other/3", "/help", "/.well-known/webfinger?resource=acct:x@booru.test", f"/b/{red}//evil.test"):
+        assert leads(at + path) == f"http://booru.test{path}"
+    for host in ("www", "a.b", "-x", "x-", "xn--p1ai"):
+        assert leads(f"http://{host}.booru.test/posts") == "http://booru.test/posts"
+    # Other servers only ever see the ids.
+    for path, long in ((f"/{n}", f"/b/{red}/{n}"), ("/", f"/b/{red}"), (f"/b/{red}/{n}", f"/b/{red}/{n}")):
+        assert leads(at + path, accept="application/activity+json") == f"http://booru.test{long}"
+    assert c.get(f"/b/{red}/{n}", headers={"accept": "application/activity+json"}).json()["id"] == f"http://booru.test/b/{red}/{n}"
+    assert c.get("http://elsewhere.test/posts").status_code == 200
+
+
+def test_one_login_counts_at_every_subdomain(short, ann):
+    c, red, at, n = short
+    login = html.unescape(re.search(r'href="(http://booru.test/login[^"]+)"', c.get(f"{at}/{n}").text)[1])
+    form = c.get(login)
+    assert "form-action 'self' http://booru.test http://*.booru.test;" in form.headers["content-security-policy"]
+    back = re.search(r'name="next" value="([^"]+)"', form.text)[1]
+    r = c.post("/login", data={"csrf": csrf_of(form.text), "username": ann.name, "password": "correct horse", "next": back})
+    assert r.status_code == 303 and r.headers["location"] == f"{at}/{n}"
+    assert "domain=booru.test" in r.headers["set-cookie"].lower()
+    page = c.get(f"{at}/{n}").text
+    assert ann.name in page and 'action="/logout"' in page
+    # Forms work in place, and stay there.
+    token = csrf_of(page)
+    r = c.post(f"{at}/{n}/comment", data={"csrf": token, "text": "Hello from the subdomain"})
+    assert r.status_code == 303 and r.headers["location"].startswith(f"/{n}")
+    assert "Hello from the subdomain" in c.get(f"{at}/{n}").text
+    r = c.post(f"{at}/upload", data={"csrf": token, "tags": "dog", "rating": "safe"}, files={"picture": ("x.png", picture(), "image/png")})
+    assert r.status_code == 303 and re.match(r"/\d+", r.headers["location"])
+    assert c.post(f"{at}/theme", data={"csrf": token, "theme": "dark", "back": f"/b/{red}/{n}"}).headers["location"] == f"/{n}"
+    assert c.post(f"{at}/logout", data={"csrf": token}).status_code == 303
+    assert ann.name not in c.get(f"{at}/posts").text.split("</header>")[0]
+
+
+def test_where_a_login_may_lead(short):
+    from fedibooru.web.deps import safe_path
+    c, red, at, n = short
+    assert safe_path(f"{at}/3") == f"{at}/3"
+    for bad in ("http://evil.test/", "http://booru.test.evil.test/", "http://x.booru.test@evil.test/", "http://x.booru.test\\@evil.test/",
+                "https://x.booru.test/", "http://evil.test/.booru.test/", "http://x.booru.test:81/", "//evil.test", "http://x.booru.test/\n"):
+        assert safe_path(bad) == "/", bad
+    assert subdomains.outward(red, f"/b/{red}//evil.test") == f"http://booru.test/b/{red}//evil.test"
+    assert subdomains.outward(red, f"/b/{red}/\\evil.test").startswith("http://booru.test/")
+
+
+def test_names_kept_from_boorus(ann, admin):
+    assert "could be mistaken for the server" in ann.post("/new-booru", name="www", title="W", upload_policy="anyone", max_rating="safe").text
+    assert subdomains.origin("cats") is None                       # off unless it's turned on
+    assert "canonical" not in ann.get(ann.upload(ann.booru(), "cat"))

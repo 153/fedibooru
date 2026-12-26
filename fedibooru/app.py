@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import __version__, boorus
+from . import __version__, boorus, subdomains
 from .accounts import bot, instance_keys
 from .ap import wants_activitypub
 from .ap.routes import router as ap_router
@@ -72,7 +72,7 @@ def _for_software(request: Request) -> bool:
 def create_app() -> FastAPI:
     _set_up_logging()
     app = FastAPI(title="fedibooru", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-    app.add_middleware(SessionMiddleware, secret_key=settings.secret, session_cookie="fedibooru_session",
+    app.add_middleware(SessionMiddleware, secret_key=settings.secret, session_cookie=subdomains.cookie_name("fedibooru_session"), domain=subdomains.cookie_domain(),
                        same_site="lax", https_only=settings.secure_cookies, max_age=90 * 86400)
 
     @app.middleware("http")
@@ -89,18 +89,17 @@ def create_app() -> FastAPI:
             "X-Frame-Options": "DENY",
             "Referrer-Policy": "same-origin",
             "Content-Security-Policy": "default-src 'none'; img-src * data: blob:; media-src * blob:; style-src 'self'; script-src 'self'; "
-                                       "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+                                       f"connect-src 'self'; form-action {subdomains.form_action()}; base-uri 'none'; frame-ancestors 'none'",
         }.items():
             response.headers.setdefault(name, value)
         return response
 
+    routers = (ap_router, api_router, account_router, message_router, artist_router, web_router)
+    app.add_middleware(subdomains.Subdomains, segments=subdomains.segments_of(r for router in routers for r in router.routes))
+
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
-    app.include_router(ap_router)
-    app.include_router(api_router)
-    app.include_router(account_router)
-    app.include_router(message_router)
-    app.include_router(artist_router)
-    app.include_router(web_router)
+    for router in routers:
+        app.include_router(router)
 
     @app.exception_handler(LoginRequired)
     async def login_required(request: Request, exc: LoginRequired):

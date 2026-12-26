@@ -11,6 +11,7 @@
   {% if booru_css %}<link rel="stylesheet" href="{{ booru.path }}/style.css?v={{ booru.css_version }}">{% endif %}
   {#- A person's own accent comes last: it wins over the booru's. -#}
   {% if accent %}<link rel="stylesheet" href="/accent/{{ accent }}.css">{% endif %}
+  {% if booru and short_address(booru, here) %}<link rel="canonical" href="{{ short_address(booru, here) }}">{% endif %}
   {% block head %}{% endblock %}
 </head>
 <body>

@@ -36,6 +36,39 @@ Commands: `python -m fedibooru make-admin NAME` and `python -m fedibooru reset-p
 After upgrading from a version before look-alikes, run `python -m fedibooru look-alikes` once: it fingerprints the
 pictures already posted, so moderators can find copies among them. New uploads are done as they come.
 
+### Subdomains
+
+Boorus can also be at their own subdomain, so that `https://cats.example.com/12` shows `https://example.com/b/cats/12`. It's
+only a shorter way in: `!cats@example.com` and everything other servers see stay the same.
+
+1. Add a DNS record for `*.example.com` that leads to your server.
+2. Get a certificate for `*.example.com`. With Let's Encrypt, that means proving you control the domain's DNS: certbot has
+   plugins for many DNS companies, which also renew it.
+3. Have your web server pass those addresses on like the main one, with the `Host` header unchanged. With nginx:
+
+   ```
+   server {
+       listen 443 ssl;
+       listen [::]:443 ssl;
+       server_name *.example.com;
+       ssl_certificate /etc/letsencrypt/live/YOUR-CERTIFICATE/fullchain.pem;
+       ssl_certificate_key /etc/letsencrypt/live/YOUR-CERTIFICATE/privkey.pem;
+       client_max_body_size 25m;
+
+       location / {
+           proxy_pass http://127.0.0.1:8000;
+           proxy_set_header Host $host;
+           proxy_set_header X-Forwarded-For $remote_addr;
+           proxy_set_header X-Forwarded-Proto $scheme;
+       }
+   }
+   ```
+
+4. Set `subdomains = true` in `config.toml` and restart. Everyone has to log in again, once.
+
+One login counts at every subdomain, so don't let others run a website of their own on one. A `_` in a booru's name
+becomes `-`. To try it on your own computer, use `base_url = "http://booru.localhost:8000"`.
+
 ## Move from Shimmie2
 
 1. Copy [tools/shimmie-export.php](tools/shimmie-export.php) into your old Shimmie's main folder and run it there. It only

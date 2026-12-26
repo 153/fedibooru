@@ -66,6 +66,7 @@
 
 # Federation needs a real https:// domain. Don't change it once other servers have seen it.
 # base_url = "http://localhost:8000"
+# subdomains = false             # also show each booru at NAME.your.domain. See "Subdomains" in README.md first
 # host = "127.0.0.1"
 # port = 8000
 # db = "fedibooru.db"

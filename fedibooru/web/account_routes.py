@@ -10,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import accounts, boorus, captcha, ratelimit, reports, sitesettings, tags, themes
+from .. import accounts, boorus, captcha, ratelimit, reports, sitesettings, subdomains, tags, themes
 from ..config import settings
 from ..db import get_db
 from ..errors import ServiceError
@@ -140,14 +140,15 @@ def choose_look(request: Request, theme: str = Form(""), accent: str = Form(""),
             user.own_look = own_look == "true"
         db.commit()
         return response
-    keep = {"max_age": 400 * 86400, "httponly": True, "samesite": "lax", "secure": settings.secure_cookies}
+    keep = {"max_age": 400 * 86400, "httponly": True, "samesite": "lax", "secure": settings.secure_cookies, "domain": subdomains.cookie_domain()}
     if chosen:
-        response.set_cookie(THEME_COOKIE, chosen, **keep)
+        response.set_cookie(subdomains.cookie_name(THEME_COOKIE), chosen, **keep)
         response.delete_cookie("mode")
     if colour:
-        response.set_cookie(ACCENT_COOKIE, colour, **keep)
+        response.set_cookie(subdomains.cookie_name(ACCENT_COOKIE), colour, **keep)
     elif colour == "":
-        response.delete_cookie(ACCENT_COOKIE, httponly=True, samesite="lax", secure=settings.secure_cookies)
+        response.delete_cookie(subdomains.cookie_name(ACCENT_COOKIE), httponly=True, samesite="lax", secure=settings.secure_cookies,
+                               domain=subdomains.cookie_domain())
     return response
 
 

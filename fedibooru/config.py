@@ -67,6 +67,7 @@ DEFAULTS: dict[str, Any] = {
     "limit_signups": 10,          # per address, in an hour
     # the server
     "base_url": "http://localhost:8000",
+    "subdomains": False,          # boorus are also at NAME.your.domain. Needs a wildcard DNS record and certificate
     "host": "127.0.0.1",
     "port": 8000,
     "db": "fedibooru.db",
@@ -153,6 +154,7 @@ class Settings:
     limit_reports: int
     limit_signups: int
     base_url: str
+    subdomains: bool
     host: str
     port: int
     db: str
@@ -178,6 +180,8 @@ class Settings:
         for key, default in DEFAULTS.items():
             raw = os.environ.get("FEDIBOORU_" + key.upper()) or file.get(key, default)
             setattr(self, key, _parse(key, raw, default))
+        if self.subdomains and not re.fullmatch(r"([a-z0-9-]+\.)+[a-z][a-z0-9-]*(:\d+)?", self.domain):
+            raise SystemExit("fedibooru: subdomains needs a base_url with a domain name in it, like https://booru.example.com")
         self.secret_is_random = not self.secret
         if not self.secret:
             self.secret = secrets.token_hex(32)
