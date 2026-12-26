@@ -2052,7 +2052,7 @@ def test_a_booru_at_its_subdomain(short):
         assert c.get(at + path).status_code == c.get(f"/b/{red}{path}".rstrip("/")).status_code == 200, path
     assert c.get(f"{at}/random").headers["location"] == f"/{n}"
     assert c.get(f"{at}/999").status_code == 404
-    # The long address works as before, and its links stay long.
+    # The long address still answers what isn't a browser.
     long = c.get(f"/b/{red}/{n}")
     assert long.status_code == 200 and f'href="/b/{red}/posts"' in long.text and f'href="{at}/{n}"' in long.text
 
@@ -2074,6 +2074,30 @@ def test_subdomains_send_the_rest_to_the_main_address(short):
         assert leads(at + path, accept="application/activity+json") == f"http://booru.test{long}"
     assert c.get(f"/b/{red}/{n}", headers={"accept": "application/activity+json"}).json()["id"] == f"http://booru.test/b/{red}/{n}"
     assert c.get("http://elsewhere.test/posts").status_code == 200
+
+
+def test_browsers_are_sent_to_the_subdomain(short, ann):
+    c, red, at, n = short
+    browser = {"accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+    def get(url):
+        return c.get(url, headers=browser)
+    for long, there in (("", "/"), (f"/{n}", f"/{n}"), ("/posts?q=cat%20dog", "/posts?q=cat%20dog"), ("/posts", "/posts"), ("/tags", "/tags")):
+        r = get(f"/b/{red}{long}")
+        assert r.status_code == 302 and r.headers["location"] == at + there, long
+        assert "accept" in r.headers["vary"].lower() and get(at + there).status_code == 200        # and no going round in circles
+    # These have no page at the subdomain, or aren't a booru here.
+    for path in (f"/b/{red}/nothing", f"/b/{red}//evil.test", "/b/cats@elsewhere.test", "/b/www", "/b/x"):
+        assert get(path).status_code == 404, path
+    # Software gets the long address itself, and so does anything that isn't a page.
+    assert c.get(f"/b/{red}/{n}", headers={"accept": "text/html, application/activity+json"}).json()["id"].endswith(f"/b/{red}/{n}")
+    for accept in ("*/*", "application/json", "text/css,*/*;q=0.1"):
+        assert c.get(f"/b/{red}/posts.json", headers={"accept": accept}).status_code == 200
+    # The main site's links go straight there, and so do another booru's.
+    page = get("/posts")
+    assert f'href="{at}/{n}' in page.text and not re.search(r'href="/b/[a-z0-9_]+["/?]', page.text)
+    assert int(page.headers["content-length"]) == len(page.content)
+    assert subdomains.outward("other", f"/b/{red}/{n}") == f"{at}/{n}"
+    assert subdomains.outward("other", "/b/cats@elsewhere.test") == "http://booru.test/b/cats@elsewhere.test"
 
 
 def test_one_login_counts_at_every_subdomain(short, ann):

@@ -49,9 +49,9 @@ to it with the account they already have.
 - A moderator can download a whole booru, files included, and restore it elsewhere. **Not built yet.**
 
 As on booru.org, a booru can also have a subdomain: `cats.server/12` shows `/b/cats/12`. This is optional, because it needs
-a wildcard certificate. It's only another way in for people. `!name@server` and all ids stay the same, software that asks
-a subdomain is sent to the long address, and so are people who go on to a page outside the booru. Links on the main site
-keep to the long addresses. One layer in front of the app does it all: see `subdomains.py`.
+a wildcard certificate. When it's on, that's where people are: browsers that open the long address are sent to
+the subdomain, and links lead there. `!name@server` and all ids stay the same, and software that asks a subdomain is sent
+to the long address. Pages outside a booru stay at the main address. One layer in front of the app does it all: see `subdomains.py`.
 
 **People**
 

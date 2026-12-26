@@ -38,8 +38,9 @@ pictures already posted, so moderators can find copies among them. New uploads a
 
 ### Subdomains
 
-Boorus can also be at their own subdomain, so that `https://cats.example.com/12` shows `https://example.com/b/cats/12`. It's
-only a shorter way in: `!cats@example.com` and everything other servers see stay the same.
+Boorus can also be at their own subdomain, so that `https://cats.example.com/12` shows `https://example.com/b/cats/12`.
+Browsers that open the long address are sent to the subdomain. `!cats@example.com` and everything other servers see stay
+the same.
 
 1. Add a DNS record for `*.example.com` that leads to your server.
 2. Get a certificate for `*.example.com`. With Let's Encrypt, that means proving you control the domain's DNS: certbot has

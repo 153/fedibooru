@@ -1,7 +1,7 @@
 """Boorus at their own subdomain: giko.example.com/794 shows what example.com/b/giko/794 does.
 
-It's only another way in, for people. Inside, and to other servers, a booru stays at /b/giko: its ids don't change, and
-software that asks a subdomain is sent there. This wraps the whole app, which doesn't know about it: the short address
+That's where browsers are sent, and where links lead. Inside, and to other servers, a booru stays at /b/giko: its ids
+don't change, and software that asks a subdomain is sent there. This wraps the whole app, which doesn't know about it: the short address
 of a request is made the long one, and in the answer, links to this booru are made short and links to the rest of the
 site lead to the main address.
 
@@ -83,6 +83,14 @@ def short(name: str, path: str) -> str | None:
     return rest if rest.startswith("/") else f"/{rest}"
 
 
+def at_subdomain(path: str) -> str | None:
+    """The short form, in full, of a path in any booru here. None if it isn't in one."""
+    m = re.match(r"/b/([^/?#]+)", path)
+    where = origin(m[1]) if m and valid_name(m[1]) else None          # one from elsewhere has an @, and stays
+    inside = short(m[1], path) if where else None
+    return where + inside if inside else None
+
+
 def outward(name: str, path: str) -> str:
     """A path of the site, as a page on this booru's subdomain links to it."""
     if (inside := short(name, path)) is not None:
@@ -91,7 +99,7 @@ def outward(name: str, path: str) -> str:
         return path
     if path.startswith("/login?next=") and (back := short(name, unquote(path[len("/login?next="):]))):
         path = f"/login?next={quote((origin(name) or '') + back, safe='')}"      # come back here afterwards
-    return settings.base_url + path
+    return at_subdomain(path) or settings.base_url + path
 
 
 class Subdomains:
@@ -114,8 +122,10 @@ class Subdomains:
         return first == "" or first in self.segments or first.isdigit()
 
     async def __call__(self, scope, receive, send):
-        if not settings.subdomains or scope["type"] != "http" or (name := self._booru(scope)) is None:
+        if not settings.subdomains or scope["type"] != "http":
             return await self.app(scope, receive, send)
+        if (name := self._booru(scope)) is None:
+            return await self._main(scope, receive, send)
         path, query = scope["path"], scope.get("query_string", b"").decode("latin-1")
         query = f"?{query}" if query else ""
         raw = quote(path, safe="/@:,;=+!$&'()*~-._")
@@ -138,10 +148,23 @@ class Subdomains:
         await self.app(scope, receive, _Answer(name, send))
 
 
-class _Answer:
-    """Changes the links in a page, and where a redirect leads, on their way out."""
+    async def _main(self, scope, receive, send):
+        """The main address. Browsers that open a booru's page here are sent to its subdomain; other software isn't."""
+        from .ap import wants_activitypub
+        host = next((v.decode("latin-1").lower() for k, v in scope["headers"] if k == b"host"), "")
+        accept = next((v.decode("latin-1").lower() for k, v in scope["headers"] if k == b"accept"), "")
+        if scope["method"] != "GET" or host != settings.domain or "text/html" not in accept or wants_activitypub(accept):
+            return await self.app(scope, receive, send)
+        path, query = scope["path"], scope.get("query_string", b"").decode("latin-1")
+        if (there := at_subdomain(quote(path, safe="/@:,;=+!$&'()*~-._"))) and self._in_booru(short(path.split("/")[2], path) or ""):
+            return await _redirect(send, there + (f"?{query}" if query else ""))
+        await self.app(scope, receive, _Answer(None, send))
 
-    def __init__(self, name: str, send):
+
+class _Answer:
+    """Changes the links in a page, and where a redirect leads, on their way out. `name` is None at the main address."""
+
+    def __init__(self, name: str | None, send):
         self.name, self.send, self.start, self.body = name, send, None, []
 
     async def __call__(self, message):
@@ -163,10 +186,15 @@ class _Answer:
 
     def _location(self, value: bytes) -> bytes:
         path = value.decode("latin-1")
+        if self.name is None:
+            return (at_subdomain(path) or path).encode("latin-1")
         return (outward(self.name, path) if path.startswith("/") and not path.startswith("//") else path).encode("latin-1")
 
     def _link(self, m: re.Match) -> str:
         kind, path = m.groups()
+        if self.name is None:                              # its forms and files work where they are
+            there = at_subdomain(path) if kind == "href" else None
+            return f'href="{there}"' if there else m[0]
         if kind == "action" and path.startswith(FORMS):
             return m[0]
         return f'{kind}="{outward(self.name, path)}"'
