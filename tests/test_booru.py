@@ -472,7 +472,7 @@ def test_server_rating(admin, ann):
         b = ann.booru(rating="explicit")
         ann.upload(b, rating="explicit")
         assert ann.post("/admin/rating", page="/help", rating="safe").status_code == 403
-        assert 'value="questionable" checked' not in admin.get("/admin")
+        assert 'value="questionable" checked' not in admin.get("/admin/uploads")
         assert admin.post("/admin/rating", page="/admin", rating="questionable").status_code == 303
         assert "brought down to it" in admin.get("/admin") and settings.max_rating == "questionable"
         with SessionLocal() as db:
@@ -559,10 +559,10 @@ def test_forbidden_tags(admin, ann):
         b = ann.booru()
         assert ann.upload(b, "cp art", status=403)
         assert ann.post("/admin/forbidden", page="/help", forbidden="").status_code == 403
-        page = admin.get("/admin")
+        page = admin.get("/admin/uploads")
         assert "Taken off the usual list" not in page and "jailbait" in page
         admin.post("/admin/forbidden", page="/admin", forbidden=" ".join(t for t in tags.DEFAULT_FORBIDDEN if t != "cp") + " Gore_Pics,")
-        page = admin.get("/admin").replace("&#39;", "'")
+        page = admin.get("/admin/uploads").replace("&#39;", "'")
         assert "Added gore_pics. Took off cp." in page and "Taken off the usual list: cp." in page
         assert load(ann.upload(b, "cp art"))[1] == ["art", "cp"]
         assert ann.upload(b, "gore_pics", status=403) and ann.upload(b, "loli", status=403)
@@ -573,7 +573,7 @@ def test_forbidden_tags(admin, ann):
         assert "cp" not in tags.forbidden() and "gore_pics" in tags.forbidden()
         admin.post("/admin/forbidden", page="/admin", defaults="true")
         assert tags.forbidden() == frozenset(tags.DEFAULT_FORBIDDEN)
-        assert "Taken off the usual list" not in admin.get("/admin")
+        assert "Taken off the usual list" not in admin.get("/admin/uploads")
     finally:
         with SessionLocal() as db:
             db.query(booru_rules.KeyValue).filter_by(key="forbidden_tags").delete()
@@ -1195,7 +1195,7 @@ def test_limited_and_blocked_servers(admin, ann, guest):
     from fedibooru.models import BlockedServer
     b = ann.booru()
     admin.post("/admin/server", page="/admin", domain="spam.example", action="limit")
-    assert "limited" in admin.get("/admin") and "limited the server spam.example" in guest.get("/log")
+    assert "limited" in admin.get("/admin/servers") and "limited the server spam.example" in guest.get("/log")
     with SessionLocal() as db:
         someone = User(username="far", domain="sub.spam.example", local=False, ap_id="https://sub.spam.example/u/far")
         db.add(someone)
@@ -1233,6 +1233,87 @@ def test_timed_bans_and_suspensions(admin, ann, bob):
         db.commit()
     assert bob.post("/login", page="/login", username=bob.name, password="correct horse").status_code == 303   # over by itself
     assert bob.c.get("/settings").status_code == 200
+
+
+def test_admin_tabs(admin, ann):
+    from fedibooru import sitesettings
+    from fedibooru.web.deps import templates
+    seen = ""
+    for key, path, title in templates.env.globals["ADMIN_TABS"]:
+        page = admin.get(path)
+        assert page.count(f'<a href="{path}" aria-current="page">{title}</a>') == 1, path
+        ann.get(path, 403)
+        seen += page
+    for section in sitesettings.SECTIONS:                                              # each on one tab, where saving leads back to
+        assert seen.count(f'action="/admin/settings/{section}"') == 1, section
+        lead = admin.post(f"/admin/settings/{section}", page="/admin", action="reset").headers["location"]
+        assert lead.endswith(f"#{section}") and f'<h2 id="{section}">' in admin.get(lead), section
+    assert all(f'<h2 id="{x}">' in seen for x in ("rating", "forbidden", "servers"))
+
+
+def test_the_list_of_users(admin, ann, bob):
+    from fedibooru import people
+    b = ann.booru()
+    for tag in ("a", "b", "c"):
+        ann.upload(b, tag)
+    first = bob.upload(b, "d").split("?")[0]
+    bob.upload(b, "e")
+    bob.post(f"{first}/comment", page=first, text="Hello")
+    ann.post(f"{first}/remove", page=first, reason="Off topic")
+    with SessionLocal() as db:
+        rows = {r.user.username: r for r in people.listed(db, q=ann.name)[0] + people.listed(db, q=bob.name)[0]}
+        a, o = rows[ann.name], rows[bob.name]
+        assert (a.posts, a.removed, a.comments, a.moderates) == (3, 0, 0, 1) and a.space > 0 and a.active
+        assert (o.posts, o.removed, o.moderates) == (1, 1, 0)
+        for sort in people.SORTS:
+            for show in people.SHOWS:
+                people.listed(db, True, "", show, sort)
+        everyone, page = [], 1
+        while (found := people.listed(db, page=page))[0]:
+            everyone += [r.user.id for r in found[0]]
+            page += 1
+        assert len(everyone) == len(set(everyone)) == found[1]
+        by_posts = [r.posts for r in people.listed(db, sort="posts")[0]]
+        assert by_posts == sorted(by_posts, reverse=True)
+        assert people.listed(db, q="100%_")[1] == 0                                    # not wildcards
+    page = admin.get(f"/admin/people?q={bob.name}")
+    assert bob.name in page and f">{ann.name}</a>" not in page
+    # Acting on someone leads back to the same list.
+    where = f"/admin/people?q={bob.name}&sort=name"
+    r = admin.post("/admin/person", page=where, who=f"{bob.name}@testserver", action="suspend", days="1", back=where)
+    assert r.headers["location"] == where and "Lift the suspension" in admin.get(where)
+    assert bob.name in admin.get(f"/admin/people?show=suspended&q={bob.name}")
+    assert bob.name not in admin.get("/admin/people?show=admins")
+    assert admin.post("/admin/person", page=where, who=bob.name, action="restore", back="//evil.test").headers["location"] == "/"
+    assert ">Made here</a>" in admin.get("/admin/people?where=elsewhere") and ">From other servers</a>" in admin.get("/admin/people")
+    admin.get("/admin/people?page=9999&sort=nonsense&show=nonsense")
+
+
+def test_an_admin_resets_a_password(admin, ann, bob):
+    where = f"/admin/password?who={bob.name}"
+    assert where in admin.get(f"/u/{bob.name}") and where in admin.get("/admin/people")
+    assert where not in ann.get(f"/u/{bob.name}")
+    assert admin.post("/admin/person", who=bob.name, action="password").headers["location"] == where
+    assert "Reset the password" in admin.get(where) and bob.c.get("/settings").status_code == 200       # nothing yet
+    r = admin.post("/admin/password", page=where, who=bob.name)
+    new = html.unescape(re.search(r"<code data-copy[^>]*>([^<]+)</code>", r.text)[1])
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert new not in admin.get(where)
+    log = admin.get("/log")
+    assert f"reset the password of {bob.name}" in log and new not in log
+    assert bob.c.get("/settings").status_code == 303                                  # logged out
+    assert bob.post("/login", page="/login", username=bob.name, password="correct horse").status_code == 400
+    assert bob.post("/login", page="/login", username=bob.name, password=new).status_code == 303
+    # Not for others, and not to take over an admin.
+    assert ann.post("/admin/password", who=bob.name).status_code == 403
+    assert admin.post("/admin/password", who=admin.name).status_code == 400
+    assert admin.post("/admin/password", who="nobody_at_all").status_code == 404
+    assert admin.c.post("/admin/password", data={"who": bob.name}).status_code == 403          # without the form's token
+    with SessionLocal() as db:
+        db.scalar(select(User).where(User.username == ann.name)).is_admin = True
+        db.commit()
+    assert admin.post("/admin/password", who=ann.name).status_code == 403
+    assert ann.c.get("/settings").status_code == 200
 
 
 def test_banned_files(admin, ann, bob):

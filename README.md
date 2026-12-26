@@ -32,6 +32,7 @@ You'll be hosting pictures from strangers. Look up your duties first: takedown n
 material differ by country. Only posts rated safe are allowed until an admin raises the highest rating on the admin page.
 
 Commands: `python -m fedibooru make-admin NAME` and `python -m fedibooru reset-password NAME`.
+Admins can also reset a password on the website, from someone's page or the admin page, but not another admin's.
 
 After upgrading from a version before look-alikes, run `python -m fedibooru look-alikes` once: it fingerprints the
 pictures already posted, so moderators can find copies among them. New uploads are done as they come.

@@ -8,6 +8,7 @@
   <div><h1>{{ who.display_name or who.username }}</h1><p class="address"><code data-copy title="Click to copy">@{{ who.username }}@{{ who.domain }}</code>{% if not who.local and who.url %} (<a href="{{ who.url }}" rel="nofollow noopener">their page</a>){% endif %}</p></div>
   {% if user and user.id != who.id and may_message %}<a class="button" href="/messages/{{ who.username if who.local else who.username ~ '@' ~ who.domain }}">Message</a>{% endif %}
   {% if user and user.id == who.id %}<a class="button plain" href="/settings/page">Change your page</a>{% endif %}
+  {% if user and user.is_admin and who.local and not who.is_admin and not who.is_bot %}<a class="button plain" href="/admin/password?who={{ who.username }}">Reset password</a>{% endif %}
 </div>
 {% if who.bio %}<div class="text">{{ who.bio|text }}</div>{% endif %}
 {% if who.link_list %}<dl class="profile-links">{% for label, value in who.link_list %}<dt>{{ label }}</dt><dd>{% if value.startswith('https://') or value.startswith('http://') %}<a href="{{ value }}" rel="me nofollow noopener">{{ value.split('://', 1)[1].rstrip('/') }}</a>{% else %}{{ value }}{% endif %}</dd>{% endfor %}</dl>{% endif %}

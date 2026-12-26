@@ -308,12 +308,30 @@ def require_admin(user: User = Depends(require_user)) -> User:
     return user
 
 
+# The settings on each tab of the admin page, by section of sitesettings
+SETTINGS_TABS = {"general": ("emergency", "site", "pages"), "joining": ("joining", "newcomers", "addresses"),
+                 "uploads": ("uploads",), "spam": ("filters", "limits"), "servers": ()}
+
+
+def settings_tab(section: str) -> str:
+    """Where a section of the settings is."""
+    tab = next((t for t, sections in SETTINGS_TABS.items() if section in sections), "general")
+    return ("/admin" if tab == "general" else f"/admin/{tab}") + f"#{section}"
+
+
 @router.get("/admin")
+@router.get("/admin/joining")
+@router.get("/admin/uploads")
+@router.get("/admin/spam")
+@router.get("/admin/servers")
 def admin_page(request: Request, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     from ..posts import used
-    return render(request, "admin.html", user, blocked=db.scalars(select(BlockedServer).order_by(BlockedServer.domain)).all(),
+    tab = request.url.path.rstrip("/").removeprefix("/admin").lstrip("/") or "general"
+    title = {"general": "General", "joining": "Signing up", "uploads": "Uploads", "spam": "Spam", "servers": "Servers"}[tab]
+    return render(request, "admin.html", user, tab=tab, title=title, blocked=db.scalars(select(BlockedServer).order_by(BlockedServer.domain)).all(),
                   total=db.scalar(select(func.count()).select_from(User).where(User.local, User.is_bot.is_(False), User.deleted.is_(False))),
-                  used=used(db), forbidden=sorted(tags.forbidden()), sections=sitesettings.SECTIONS, saved=sitesettings.saved(db),
+                  used=used(db), forbidden=sorted(tags.forbidden()), saved=sitesettings.saved(db),
+                  sections={key: sitesettings.SECTIONS[key] for key in SETTINGS_TABS[tab]},
                   missing=[t for t in tags.DEFAULT_FORBIDDEN if t not in tags.forbidden()])
 
 
@@ -328,7 +346,7 @@ async def admin_settings(request: Request, section: str, user: User = Depends(re
         changed = sitesettings.save(db, user, section, form)
         return "Saved." if changed else "Nothing changed."
     flash(request, await run_in_threadpool(work))
-    return back_to(f"/admin#{section}")
+    return back_to(settings_tab(section))
 
 
 @router.get("/admin/cleanup")
@@ -427,45 +445,39 @@ def admin_networks_act(request: Request, network: str = Form(""), action: str = 
 
 
 @router.get("/admin/people")
-def admin_people(request: Request, where: str = "here", network: str = "", user: User = Depends(require_admin),
-                 db: Session = Depends(get_db)):
-    """The newest accounts, with how much each has posted here: a wave of spam stands out. `network`: only those
-    whose kept addresses are in it."""
-    from .. import addresses, notes
-    from ..models import Comment, Post
+def admin_people(request: Request, where: str = "here", network: str = "", q: str = "", show: str = "", sort: str = "new",
+                 page: int = 1, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Everyone with an account, with how much each has done here. `network`: only those whose kept addresses are in it."""
+    from .. import addresses, notes, people
+    from ..models import Invite
     addresses.forget_old(db)
     here = where != "elsewhere" or bool(network)
+    page, sort, show = min(max(page, 1), 100_000), sort if sort in people.SORTS else "new", show if show in people.SHOWS else ""
+    only = None
     if network:
         net = addresses.network(network.split("/")[0])
-        people = addresses.on_network(db, net)[:200] if net else []
-    else:
-        people = db.scalars(select(User).where(User.local.is_(here), User.is_bot.is_(False), User.deleted.is_(False))
-                            .order_by(User.id.desc()).limit(200)).all()
-    ids = [p.id for p in people]
-    local = select(Booru.id).where(Booru.local)
-    uploads = dict(db.execute(select(Post.uploader_id, func.count()).where(Post.uploader_id.in_(ids), Post.booru_id.in_(local),
-                                                                         Post.status != "removed").group_by(Post.uploader_id)).all())
-    held = dict(db.execute(select(Post.uploader_id, func.count()).where(Post.uploader_id.in_(ids), Post.status == "held")
-                           .group_by(Post.uploader_id)).all())
-    talk = dict(db.execute(select(Comment.author_id, func.count()).join(Post, Comment.post_id == Post.id).where(
-        Comment.author_id.in_(ids), Post.booru_id.in_(local), Comment.status.in_(("shown", "held"))).group_by(Comment.author_id)).all())
-    from ..models import Invite
-    inviters = {i.id: i.user for i in db.scalars(select(Invite).where(Invite.id.in_({p.invite_id for p in people if p.invite_id})))}
-    return render(request, "people.html", user, people=people, here=here, uploads=uploads, held=held, talk=talk, inviters=inviters,
-                  network=addresses.network(network.split("/")[0]) if network else "", nets={p.id: addresses.networks_of(p) for p in people},
-                  neighbours=addresses.neighbours(db, people) if here else {}, keeping=addresses.keeping(),
-                  note_counts=notes.counts(db, None, [p.id for p in people]),
-                  blocked_nets={p.id: any(addresses.is_blocked(db, a) for a in (p.signup_address, p.last_address) if a) for p in people})
+        only = [p.id for p in addresses.on_network(db, net)] if net else []
+    rows, total = people.listed(db, here, q, show, sort, page, only)
+    them = [r.user for r in rows]
+    inviters = {i.id: i.user for i in db.scalars(select(Invite).where(Invite.id.in_({p.invite_id for p in them if p.invite_id})))}
+    return render(request, "people.html", user, rows=rows, total=total, page=page, size=people.SIZE, q=q, show=show, sort=sort,
+                  shows=people.SHOWS, sorts=people.SORTS,
+                  filters={"where": "" if here else "elsewhere", "network": network, "q": q, "show": show, "sort": "" if sort == "new" else sort},
+                  made_here=here, inviters=inviters, network=addresses.network(network.split("/")[0]) if network else "",
+                  nets={p.id: addresses.networks_of(p) for p in them},
+                  neighbours=addresses.neighbours(db, them) if here else {}, keeping=addresses.keeping(),
+                  note_counts=notes.counts(db, None, [p.id for p in them]),
+                  blocked_nets={p.id: any(addresses.is_blocked(db, a) for a in (p.signup_address, p.last_address) if a) for p in them})
 
 
 @router.post("/admin/people", dependencies=FORM)
 def admin_people_act(request: Request, action: str = Form(""), who: list[str] = Form([]), reason: str = Form(""),
-                     confirmed: bool = Form(False), days: int = Form(0), user: User = Depends(require_admin), db: Session = Depends(get_db)):
+                     confirmed: bool = Form(False), days: int = Form(0), back: str = Form("/admin/people"), user: User = Depends(require_admin), db: Session = Depends(get_db)):
     from .. import cleanup
     people = [p for p in (accounts.find_handle(db, w) for w in dict.fromkeys(who[:200])) if p is not None and not p.deleted]
     if not people:
         flash(request, "Nobody was ticked.")
-        return back_to("/admin/people")
+        return back_to(back)
     if action in ("suspend", "restore"):
         done = 0
         for person in people:
@@ -473,7 +485,7 @@ def admin_people_act(request: Request, action: str = Form(""), who: list[str] = 
                 accounts.suspend(db, user, person, action == "suspend", days)
                 done += 1
         flash(request, f"{'Suspended' if action == 'suspend' else 'Lifted the suspension of'} {many(done, 'account', 'accounts')}.")
-        return back_to("/admin/people")
+        return back_to(back)
     if action == "block_networks":
         from .. import addresses
         nets = {n for p in people if not (p.local and p.is_admin) for n in addresses.networks_of(p)}
@@ -506,7 +518,7 @@ def admin_rating(request: Request, rating: str = Form(""), user: User = Depends(
     lowered = boorus.set_server_rating(db, user, rating)
     flash(request, f"Posts here can now be rated up to {rating}."
           + (f" {lowered} {'booru that allowed more was' if lowered == 1 else 'boorus that allowed more were'} brought down to it." if lowered else ""))
-    return back_to("/admin#rating")
+    return back_to("/admin/uploads#rating")
 
 
 @router.post("/admin/forbidden", dependencies=FORM)
@@ -516,17 +528,20 @@ def admin_forbidden(request: Request, forbidden: str = Form(""), defaults: bool 
     added, removed = boorus.set_forbidden_tags(db, user, " ".join(DEFAULT_FORBIDDEN) if defaults else forbidden)
     said = [f"Added {', '.join(added)}." if added else "", f"Took off {', '.join(removed)}." if removed else ""]
     flash(request, " ".join(s for s in said if s) or "Nothing changed.")
-    return back_to("/admin#forbidden")
+    return back_to("/admin/uploads#forbidden")
 
 
 @router.post("/admin/person", dependencies=FORM)
 def admin_person(request: Request, who: str = Form(""), action: str = Form(""), days: int = Form(0),
-                 user: User = Depends(require_admin), db: Session = Depends(get_db)):
+                 back: str = Form("/admin/people"), user: User = Depends(require_admin), db: Session = Depends(get_db)):
     person = accounts.find_handle(db, who)
     if person is None or person.deleted:
         raise ServiceError("This server doesn't know anyone by that name.", 404)
     if action == "cleanup":
         return back_to(f"/admin/cleanup?who={quote(person.username + '@' + person.domain)}")
+    if action == "password":
+        accounts.check_resettable(user, person)
+        return back_to(f"/admin/password?who={person.username}")
     if action in ("suspend", "restore"):
         accounts.suspend(db, user, person, action == "suspend", days)
     elif action == "admin" and person.local:
@@ -534,7 +549,23 @@ def admin_person(request: Request, who: str = Form(""), action: str = Form(""), 
         boorus.log(db, None, user, f"made {person.handle} an admin")
         db.commit()
     flash(request, "Done.")
-    return back_to("/admin")
+    return back_to(back)
+
+
+@router.get("/admin/password")
+def reset_password_page(request: Request, who: str = "", user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    person = _person(db, who)
+    accounts.check_resettable(user, person)
+    return render(request, "reset_password.html", user, who=person)
+
+
+@router.post("/admin/password", dependencies=FORM)
+def reset_password(request: Request, who: str = Form(""), user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    person = _person(db, who)
+    password = accounts.reset_password(db, user, person)
+    response = render(request, "reset_password.html", user, who=person, password=password)     # only here: never kept or sent on
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @router.post("/admin/server", dependencies=FORM)
@@ -549,7 +580,7 @@ def admin_server(request: Request, domain: str = Form(""), action: str = Form("b
             raise ServiceError("Give the server's name, like example.com.")
         if row is not None and row.level == action:
             flash(request, "It already was.")
-            return back_to("/admin#servers")
+            return back_to("/admin/servers")
         if row is None:
             row = BlockedServer(domain=domain, level=action)
             db.add(row)
@@ -566,7 +597,7 @@ def admin_server(request: Request, domain: str = Form(""), action: str = Form("b
         boorus.log(db, None, user, f"{'unblocked' if row.level == 'block' else 'stopped limiting'} the server {domain}")
     db.commit()
     flash(request, "Done.")
-    return back_to("/admin#servers")
+    return back_to("/admin/servers")
 
 
 @router.get("/log")

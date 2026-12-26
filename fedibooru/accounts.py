@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from datetime import timedelta
 
 from sqlalchemy import delete, func, select
@@ -108,6 +109,27 @@ def set_password(db: Session, user: User, new: str) -> None:
     user.password_hash = hash_password(new)
     user.session_version += 1      # logs out every other device
     db.commit()
+
+
+def check_resettable(admin: User, who: User) -> None:
+    if not admin.is_admin:
+        raise ServiceError("Only admins can do that.", 403)
+    if not who.local or who.is_bot or who.deleted:
+        raise ServiceError("Only accounts on this server have a password here.")
+    if who.id == admin.id:
+        raise ServiceError("Change your own password in Settings.")
+    if who.is_admin:                # or one admin could take over another's account
+        raise ServiceError("Another admin's password can only be reset on the server itself, with the reset-password command.", 403)
+
+
+def reset_password(db: Session, admin: User, who: User) -> str:
+    """Give someone a new random password. It's in the public log, since whoever knows it could log in as them."""
+    from . import boorus
+    check_resettable(admin, who)
+    password = secrets.token_urlsafe(9)
+    boorus.log(db, None, admin, f"reset the password of {who.handle}")
+    set_password(db, who, password)
+    return password
 
 
 def change_password(db: Session, user: User, old: str, new: str) -> None:

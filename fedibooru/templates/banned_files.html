@@ -1,7 +1,8 @@
 {% extends "base.html" %}{% from "macros.html" import token, person, when %}
 {% if booru %}{% set moderates = true %}{% endif %}
 {% block title %}Banned pictures{% if booru %} - {{ booru.title }}{% endif %}{% endblock %}
-{% block content %}<h1>Banned pictures</h1>
+{% block content %}{% if not booru %}{% with tab = 'files' %}{% include "admin_tabs.html" %}{% endwith %}{% endif %}
+<h1>Banned pictures</h1>
 <p>{% if booru %}These can't be posted to {{ booru.title }} again. The server's admins can ban pictures from every booru too.
   {% else %}Pictures with no booru beside them can't be posted anywhere on this server; the others, only in that booru.{% endif %}
   Only a fingerprint of each is kept (its SHA-256), never the picture, so a picture that's been changed at all isn't caught.</p>

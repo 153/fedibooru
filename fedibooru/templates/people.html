@@ -1,31 +1,50 @@
 {% extends "base.html" %}{% from "macros.html" import token, person, when %}
-{% block title %}Newest accounts{% endblock %}
-{% block content %}{% if network %}<h1>Accounts from {{ network }}</h1>
-<p class="meta"><a href="/admin">Admin</a> · <a href="/admin/people">Newest accounts</a> · <a href="/admin/networks">Networks</a></p>
+{% block title %}Users{% endblock %}
+{% block content %}{% with tab = 'users' %}{% include "admin_tabs.html" %}{% endwith %}
+{% if network %}<h1>Accounts from {{ network }}</h1>
+<p class="meta"><a href="/admin/people">All users</a></p>
 <p>Accounts here whose sign-up or last login was from this network, as far as the last {{ settings.keep_addresses_days }} days go.
   People who share a network (a household, a school, a phone company's customers) look alike here, so it's a reason to look closer, not proof.</p>
 <form method="post" action="/admin/networks" class="inline-form">{{ token(csrf) }}<input type="hidden" name="network" value="{{ network }}">
   <button class="danger" name="action" value="block">Stop sign-ups from this network</button></form>
-{% else %}<h1>Newest accounts</h1>
-<p class="meta"><a href="/admin">Admin</a> ·
-  {% if here %}Made here · <a href="/admin/people?where=elsewhere">From other servers</a>{% else %}<a href="/admin/people">Made here</a> · From other servers{% endif %} · <a href="/admin/networks">Networks</a></p>
-<p>The 200 newest, with what they've posted to boorus here. Tick several to act on them together.</p>{% endif %}
-<form method="post" action="/admin/people" id="people" class="inline-form bulk-bar">{{ token(csrf) }}
+{% else %}<h1>Users</h1>
+<p class="meta">{% if made_here %}Made here · <a href="/admin/people?where=elsewhere">From other servers</a>{% else %}<a href="/admin/people">Made here</a> · From other servers{% endif %} · <a href="/invites">Invite links</a></p>
+<form method="get" action="/admin/people" class="inline-form">{% if not made_here %}<input type="hidden" name="where" value="elsewhere">{% endif %}
+  <label>Name <input type="search" name="q" value="{{ q }}" autocapitalize="off" spellcheck="false"></label>
+  <label>Show <select name="show">{% for key, says in shows.items() %}<option value="{{ key }}"{% if key == show %} selected{% endif %}>{{ says }}</option>{% endfor %}</select></label>
+  <label>In order <select name="sort">{% for key, says in sorts.items() %}<option value="{{ key }}"{% if key == sort %} selected{% endif %}>{{ says }}</option>{% endfor %}</select></label>
+  <button>Show</button></form>{% endif %}
+<p class="meta">{{ many(total, 'account', 'accounts') }}. Posts, comments and space count what's in boorus here.</p>
+<form method="post" action="/admin/people" id="people" class="inline-form bulk-bar">{{ token(csrf) }}<input type="hidden" name="back" value="{{ here }}">
   <label class="check" hidden><input type="checkbox" data-tick-all="people"> All</label>
   <button name="action" value="suspend">Suspend ticked</button>
   <select name="days" aria-label="For how long"><option value="0">until lifted</option><option value="1">for a day</option><option value="7">for a week</option><option value="30">for a month</option></select>
   <button class="plain" name="action" value="restore">Lift their suspension</button>
-  {% if here and keeping %}<button class="plain" name="action" value="block_networks">Stop sign-ups from their networks</button>{% endif %}
+  {% if made_here and keeping %}<button class="plain" name="action" value="block_networks">Stop sign-ups from their networks</button>{% endif %}
   <button class="danger" name="action" value="cleanup">Clean up after ticked…</button></form>
-<table class="people">
-  <thead><tr><th></th><th>Who</th><th>{{ 'Joined' if here else 'First seen' }}</th>{% if here %}<th>Invited by</th>{% if keeping %}<th>Network</th>{% endif %}{% endif %}<th>Posts</th><th>Waiting</th><th>Comments</th><th></th></tr></thead>
-  <tbody>{% for p in people %}<tr{% if p.suspended %} class="suspended"{% endif %}>
-    <td>{% if not (p.local and p.is_admin) %}<input type="checkbox" name="who" value="{{ p.username }}@{{ p.domain }}" form="people" aria-label="Tick {{ p.handle }}">{% endif %}</td>
-    <td>{{ person(p) }}{% if p.is_admin %} <span class="mark">admin</span>{% endif %}{% if p.suspended %} <span class="mark">suspended{% if p.suspended_until %} until {{ p.suspended_until|full_time }}{% endif %}</span>{% endif %}</td>
-    <td>{{ when(p.created_at) }}</td>{% if here %}<td>{% if p.invite_id and inviters.get(p.invite_id) %}{{ person(inviters[p.invite_id]) }}{% endif %}</td>
+<div class="scroll"><table class="people">
+  <thead><tr><th></th><th>Who</th><th>{{ 'Joined' if made_here else 'First seen' }}</th><th>Last posted</th><th class="num">Posts</th><th class="num">Waiting</th><th class="num" title="By moderators">Removed</th><th class="num">Comments</th><th class="num">Space</th>{% if made_here %}<th class="num" title="Boorus they moderate">Moderates</th><th>Invited by</th>{% if keeping %}<th>Network</th>{% endif %}{% endif %}</tr></thead>
+  <tbody>{% for r in rows %}{% set p = r.user %}{% set safe = p.local and p.is_admin %}{% set handle = p.username ~ '@' ~ p.domain %}<tr{% if p.suspended %} class="suspended"{% endif %}>
+    <td>{% if not safe %}<input type="checkbox" name="who" value="{{ handle }}" form="people" aria-label="Tick {{ p.handle }}">{% endif %}</td>
+    <td>{{ person(p) }}{% if p.is_admin %} <span class="mark">admin</span>{% endif %}{% if p.suspended %} <span class="mark">suspended{% if p.suspended_until %} until {{ p.suspended_until|full_time }}{% endif %}</span>{% endif %}
+      <details class="options"><summary>Options{% if note_counts.get(p.id) %} <span class="mark">{{ many(note_counts[p.id], 'note', 'notes') }}</span>{% endif %}</summary>
+      <a href="/admin/notes?who={{ handle|urlencode }}">Notes{% if note_counts.get(p.id) %} ({{ note_counts[p.id] }}){% endif %}</a>
+      {% if p.id != user.id %}<a href="/messages/{{ p.handle }}">Message</a>{% endif %}
+      {% if not safe %}<a href="/admin/cleanup?who={{ handle|urlencode }}">Clean up</a>
+      {% if p.local %}<a href="/admin/password?who={{ p.username }}">Reset password</a>{% endif %}
+      <form method="post" action="/admin/person">{{ token(csrf) }}<input type="hidden" name="who" value="{{ handle }}"><input type="hidden" name="back" value="{{ here }}">
+        {% if p.suspended %}<button class="small plain" name="action" value="restore">Lift the suspension</button>
+        {% else %}<select name="days" aria-label="For how long"><option value="0">until lifted</option><option value="1">for a day</option><option value="7">for a week</option><option value="30">for a month</option></select> <button class="small" name="action" value="suspend">Suspend</button>{% endif %}</form>
+      {% if p.local and not p.suspended %}<form method="post" action="/admin/person">{{ token(csrf) }}<input type="hidden" name="who" value="{{ handle }}"><input type="hidden" name="back" value="{{ here }}">
+        <label class="check"><input type="checkbox" required> They may do anything here</label> <button class="small plain" name="action" value="admin">Make an admin</button></form>{% endif %}{% endif %}</details></td>
+    <td>{{ when(p.created_at) }}</td><td>{% if r.active %}{{ when(r.active) }}{% else %}<span class="hint">never</span>{% endif %}</td>
+    <td class="num">{% if r.posts %}<a href="{{ link_to('/posts', q='user:' ~ p.handle) }}">{{ r.posts }}</a>{% else %}0{% endif %}</td><td class="num">{{ r.waiting or '' }}</td><td class="num">{{ r.removed or '' }}</td><td class="num">{{ r.comments }}</td><td class="num">{{ r.space|size if r.space else '' }}</td>
+    {% if made_here %}<td class="num">{{ r.moderates or '' }}</td><td>{% if p.invite_id and inviters.get(p.invite_id) %}{{ person(inviters[p.invite_id]) }}{% endif %}</td>
     {% if keeping %}<td>{% for n in nets[p.id]|sort %}<a href="/admin/people?network={{ n|urlencode }}" title="{{ n }}">{{ n.split('/')[0].rsplit('.', 1)[0] if '.' in n else n.split('::')[0] }}…</a>{{ ' ' }}{% endfor %}
-      {% if neighbours.get(p.id) %}<span class="mark" title="Other accounts from the same network">+{{ neighbours[p.id]|length }}</span>{% endif %}{% if blocked_nets[p.id] %} <span class="mark">blocked</span>{% endif %}</td>{% endif %}{% endif %}<td>{{ uploads.get(p.id, 0) }}</td><td>{{ held.get(p.id, 0) or '' }}</td><td>{{ talk.get(p.id, 0) }}</td>
-    <td>{% if not (p.local and p.is_admin) %}<a href="/admin/cleanup?who={{ (p.username ~ '@' ~ p.domain)|urlencode }}">Clean up</a>{% endif %}
-      <a href="/admin/notes?who={{ (p.username ~ '@' ~ p.domain)|urlencode }}">Notes{% if note_counts.get(p.id) %} ({{ note_counts[p.id] }}){% endif %}</a></td></tr>
-  {% else %}<tr><td colspan="9" class="empty">Nobody yet.</td></tr>{% endfor %}</tbody></table>
+      {% if neighbours.get(p.id) %}<span class="mark" title="Other accounts from the same network">+{{ neighbours[p.id]|length }}</span>{% endif %}{% if blocked_nets[p.id] %} <span class="mark">blocked</span>{% endif %}</td>{% endif %}{% endif %}</tr>
+  {% else %}<tr><td colspan="12" class="empty">Nobody.</td></tr>{% endfor %}</tbody></table></div>
+{% if total > size %}<nav class="pager" aria-label="Pages">
+  {% if page > 1 %}<a rel="prev" href="{{ link_to('/admin/people', page=page - 1, **filters) }}">Previous</a>{% endif %}
+  <strong aria-current="page">{{ page }} of {{ (total + size - 1) // size }}</strong>
+  {% if page * size < total %}<a rel="next" href="{{ link_to('/admin/people', page=page + 1, **filters) }}">Next</a>{% endif %}</nav>{% endif %}
 {% endblock %}

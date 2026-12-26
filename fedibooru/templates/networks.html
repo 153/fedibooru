@@ -1,9 +1,9 @@
 {% extends "base.html" %}{% from "macros.html" import token, when %}
 {% block title %}Networks{% endblock %}
-{% block content %}<h1>Networks</h1>
-<p class="meta"><a href="/admin">Admin</a> · <a href="/admin/people">Newest accounts</a></p>
+{% block content %}{% with tab = 'networks' %}{% include "admin_tabs.html" %}{% endwith %}
+<h1>Networks</h1>
 <p>{% if keeping %}This server keeps the address people sign up and last logged in from for {{ settings.keep_addresses_days }} days, then forgets it.
-  {% else %}This server keeps no addresses at the moment: turn it on under Addresses on the <a href="/admin#addresses">admin page</a>.{% endif %}
+  {% else %}This server keeps no addresses at the moment: turn it on under <a href="/admin/joining#addresses">Signing up</a>.{% endif %}
   Only admins see them. A network here is an IPv4 /24 or an IPv6 /64.</p>
 <form method="get" action="/admin/people" class="inline-form">
   <label>Look up an address <input name="network" placeholder="203.0.113.7" autocapitalize="off" spellcheck="false" required></label>

@@ -228,6 +228,13 @@ table.bars .n, .ranks .n { color: var(--faint); font-variant-numeric: tabular-nu
 .flag-list img { max-width: 100px; max-height: 100px; }
 input.short, .stack label > input.short { width: 8rem; max-width: 100%; }
 .contents { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: 0 0 1rem; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0 .25rem; margin: 0 0 1.25rem; border-bottom: 1px solid var(--rule); }
+.tabs a { padding: .45rem .7rem; border-bottom: 3px solid transparent; margin-bottom: -1px; text-decoration: none; }
+.tabs a:hover { border-bottom-color: var(--rule); } .tabs a[aria-current] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 600; }
+.tab-page { max-width: 44rem; }
+.people .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } .people time { white-space: nowrap; }
+.options > summary { cursor: pointer; white-space: nowrap; color: var(--accent); font-size: .9rem; } .options[open] { min-width: 16rem; }
+.options > a, .options > form { display: block; margin: .4rem 0 0; }
 .site-notice { margin: 0; padding: .55rem 1rem; text-align: center; background: var(--note); border-bottom: 1px solid var(--danger); }
 .booru-notice { border-bottom-color: var(--accent); }
 .cleanup { padding-left: 1.2rem; } .cleanup li { margin-bottom: .3rem; }

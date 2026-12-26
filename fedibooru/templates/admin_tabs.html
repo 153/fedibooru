@@ -1,0 +1,1 @@
+<nav class="tabs" aria-label="Admin">{% for key, path, title in ADMIN_TABS %}<a href="{{ path }}"{% if key == tab %} aria-current="page"{% endif %}>{{ title }}</a>{% endfor %}</nav>

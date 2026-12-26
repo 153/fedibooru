@@ -1,12 +1,12 @@
 {% extends "base.html" %}{% from "macros.html" import token, person, when %}
 {% block title %}Reported messages{% endblock %}
-{% block main %} class="narrow"{% endblock %}
-{% block content %}<h1>Reported messages</h1>
-<p class="meta"><a href="/admin">Admin</a>. Only messages their recipients reported are shown here; you can't read any others.</p>
+{% block content %}{% with tab = 'messages' %}{% include "admin_tabs.html" %}{% endwith %}
+<div class="tab-page"><h1>Reported messages</h1>
+<p class="meta">Only messages their recipients reported are shown here; you can't read any others.</p>
 {% for m in rows %}<div class="comment"><p class="meta">From {{ person(m.sender) }} to {{ person(m.recipient) }}, {{ when(m.created_at) }}. Reported {{ when(m.reported_at) }}: <strong>{{ m.reported }}</strong></p>
   <div class="text">{{ m.text|text }}</div>
   <div class="actions"><a href="/admin/cleanup?who={{ (m.sender.username ~ '@' ~ m.sender.domain)|urlencode }}">Clean up after {{ m.sender.handle }}</a>
     <a href="/admin/notes?who={{ (m.sender.username ~ '@' ~ m.sender.domain)|urlencode }}">Notes</a>
     <form method="post" action="/admin/messages/{{ m.id }}" class="inline">{{ token(csrf) }}<button class="small plain">Done with it</button></form></div></div>
-{% else %}<p class="empty">None.</p>{% endfor %}
+{% else %}<p class="empty">None.</p>{% endfor %}</div>
 {% endblock %}

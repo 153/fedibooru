@@ -146,7 +146,11 @@ templates.env.filters.update(ago=ago, size=size, full_time=lambda dt: f"{dt:%Y-%
 templates.env.globals.update(static_url=static_url, short_address=subdomains.address, settings=settings, version=__version__, many=many, link_to=link_to,
                              RATINGS=RATINGS, TAG_TYPES=tags.TYPES, UPLOAD_POLICIES=boorus.UPLOAD_POLICIES,
                              COMMENT_POLICIES=boorus.COMMENT_POLICIES, ACCENTS=boorus.ACCENTS, ROLES=boorus.ROLES,
-                             REPORT_KINDS=reports.KINDS)
+                             REPORT_KINDS=reports.KINDS, ADMIN_TABS=(
+                                 ("general", "/admin", "General"), ("users", "/admin/people", "Users"), ("joining", "/admin/joining", "Signing up"),
+                                 ("uploads", "/admin/uploads", "Uploads"), ("spam", "/admin/spam", "Spam"), ("servers", "/admin/servers", "Servers"),
+                                 ("networks", "/admin/networks", "Networks"), ("files", "/admin/banned-files", "Banned pictures"),
+                                 ("messages", "/admin/messages", "Reported messages"), ("artists", "/admin/artists", "Artist claims")))
 
 
 def render(request: Request, name: str, user: User | None, status: int = 200, **ctx):
