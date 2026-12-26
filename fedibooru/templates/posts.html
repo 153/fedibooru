@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% from "macros.html" import grid, tag_side, pager, token, fedi_address %}
 {% block title %}{{ q ~ ' - ' if q }}{{ booru.title if booru else settings.name }}{% endblock %}
 {% block main %} class="sided"{% endblock %}
-{% block head %}<link rel="alternate" type="application/atom+xml" title="{{ (q ~ ' - ') if q }}{{ booru.title if booru else settings.name }}" href="{{ link_to((booru.path if booru else '') ~ '/feed.atom', q=q) }}">{% endblock %}
+{% block head %}{% if 'in:following' not in q %}<link rel="alternate" type="application/atom+xml" title="{{ (q ~ ' - ') if q }}{{ booru.title if booru else settings.name }}" href="{{ link_to((booru.path if booru else '') ~ '/feed.atom', q=q) }}">{% endif %}{% endblock %}
 {% block content %}
 {% set path = booru.catalog if booru else '/posts' %}
 <aside>
@@ -18,11 +18,14 @@
   {% if wiki %}<div class="wiki-intro"><div class="text">{{ wiki.text|truncate(400)|text(booru.path) }}</div>
     <a href="{{ booru.path }}/wiki/{{ wiki_name|urlencode }}">{{ 'Read more' if wiki.text|length > 400 else 'About ' ~ wiki_name|words }}</a></div>
   {% endif %}
-  <p class="meta results">{% if total > 10000 %}More than 10,000 posts{% else %}{{ many(total, 'post', 'posts') }}{% endif %}{% if q %} for <strong>{{ q }}</strong>{% endif %}
+  {% set newest = {'in:following': 'Newest from following', 'in:here': 'Newest from every booru here'} if not booru else {} %}
+  {% if q in newest %}<h1>{{ newest[q] }}</h1>
+  {% if user %}<p>{% if q == 'in:here' %}<a href="/posts?q=in:following">Newest from following</a>{% else %}<a href="/posts?q=in:here">Newest from every booru here</a>{% endif %}</p>{% endif %}{% endif %}
+  <p class="meta results">{% if total > 10000 %}More than 10,000 posts{% else %}{{ many(total, 'post', 'posts') }}{% endif %}{% if q and q not in newest %} for <strong>{{ q }}</strong>{% endif %}
     {% if not chosen and (user is none or user.show_rating == 'safe') %}{% if settings.max_rating != 'safe' %}, showing safe ones only{% endif %}{% endif %}
     {% if posts %}<span class="sep">·</span> <a href="{{ link_to((booru.path if booru else '') ~ '/random', q=q) }}">Random post</a>{% endif %}
     {% if wiki_name and not wiki %}<span class="sep">·</span> <a href="{{ booru.path }}/wiki/{{ wiki_name|urlencode }}">Wiki</a>{% endif %}
-    <span class="sep">·</span> <a href="{{ link_to((booru.path if booru else '') ~ '/feed.atom', q=q) }}" title="Atom feed of the newest safe posts{{ ' in this search' if q }}">Feed</a></p>
+    {% if 'in:following' not in q %}<span class="sep">·</span> <a href="{{ link_to((booru.path if booru else '') ~ '/feed.atom', q=q) }}" title="Atom feed of the newest safe posts{{ ' in this search' if q }}">Feed</a>{% endif %}</p>
   {% if held %}<p class="flash">{{ 'It waits' if held == 1 and total == 1 else 'One of them waits' if held == 1 else 'They wait' if held == total else held ~ ' of them wait' }} for a moderator, and until then only the uploader and the moderators see {{ 'it' if held == 1 else 'them' }}.</p>{% endif %}
   {% for p, other, d in like %}<p class="flash"><a href="{{ p.path }}">Post {{ p.number }}</a> looks like <a href="{{ other.path }}">post {{ other.number }}</a> ({{ alike_words(d) }}). If it's a copy, you can remove it from its page.</p>{% endfor %}
   {% if bulk and posts %}<details class="panel bulk"><summary>Change tags on several posts</summary>
@@ -37,6 +40,7 @@
     <p><button>Change them</button> <button type="button" class="plain" data-tick-all hidden>Tick all on this page</button></p>
   </form></details>{% endif %}
   {% if posts %}{{ grid(posts, q, show_booru=not booru, pick="bulk" if bulk else "") }}
+  {% elif q in newest %}<p class="empty">{% if q == 'in:here' %}No pictures yet.{% elif user %}Nothing to show from the boorus you follow yet. <a href="/boorus">Find some to follow.</a>{% else %}<a href="/login?next={{ here|urlencode }}">Log in</a> to see the boorus you follow.{% endif %}</p>
   {% elif q %}<p class="empty">Nothing has all of that. Try fewer tags, or see <a href="/help">how searching works</a>.</p>
   {% else %}<p class="empty">No posts yet.{% if booru %} <a href="{{ booru.path }}/upload">Add the first picture.</a>{% endif %}</p>{% endif %}
   {{ pager(chosen or path, page, total, size, '' if chosen else q) }}

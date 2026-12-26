@@ -1561,7 +1561,7 @@ def test_what_visitors_see(ann, guest):
     assert 'class="phone-only quick button"' in mine and 'class="phone-only quick"' in page     # Upload, or Log in
     front = guest.get("/")
     assert "Find pictures by what" in front and "/about#how" in front and 'class="theme-look"' in front
-    assert front.index("Boorus here") < front.index("Newest pictures") and ann.get("/").index("Boorus here") < ann.get("/").index("Newest pictures")
+    assert front.index("Boorus here") < front.index("Newest pictures") and ann.get("/").index("Boorus here") < ann.get("/").index("Newest from following")
     assert 'id="how"' in guest.get("/about") and 'href="/settings#look">Look' in ann.get("/")
     assert 'class="cards"' in guest.get("/help")
 
@@ -1774,3 +1774,25 @@ def test_several_uploads_lead_to_them(ann, bob, guest):
     page = ann.get(r.headers["location"])
     assert f'<a href="/b/{alike}/2">Post 2</a> looks like <a href="/b/{alike}/1">post 1</a>' in page
     assert f'<a class="brand" href="/b/{alike}/posts">' in page
+
+
+def test_newest_from_following(ann, bob, guest):
+    mine, other = ann.booru(), ann.booru()
+    one, two = ann.upload(mine, "cat"), ann.upload(other, "cat")
+    front = bob.get("/")
+    assert "Newest pictures" in front and "Newest from following" not in front              # follows none: as for guests
+    bob.post(f"/b/{mine}/follow", action="follow")
+    front = bob.get("/")
+    assert "Newest from following" in front and "Newest pictures" not in front and 'href="/posts?q=in:here"' in front
+    assert f'href="{one}"' in front and f'href="{two}"' not in front
+    page = bob.get("/posts?q=in:following cat")
+    assert f'href="{one}?' in page and f'href="{two}?' not in page and "feed.atom" not in page
+    page = bob.get("/posts?q=in:here")
+    assert "<h1>Newest from every booru here</h1>" in page and f'href="{one}?' in page and f'href="{two}?' in page
+    assert f'href="{two}?' not in bob.get("/posts?q=-in:here")
+    assert "to see the boorus you follow" in guest.get("/posts?q=in:following") and "Newest from following" not in guest.get("/")
+    bob.post(f"/b/{mine}/follow", action="unfollow")
+    assert "Newest pictures" in bob.get("/")
+    empty = ann.booru()
+    bob.post(f"/b/{empty}/follow", action="follow")
+    assert "Nothing to show from the boorus you follow yet." in bob.get("/")

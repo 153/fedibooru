@@ -12,7 +12,11 @@
 {% if here_boorus %}<h2>Boorus here</h2>{{ booru_list(here_boorus) }}{% endif %}
 <p><a class="button" href="/new-booru">Start a booru</a> <a href="/boorus">Find others</a></p>
 </aside>
-<section class="newest"><h2>Newest pictures</h2>
-{% if posts %}{{ grid(posts, show_booru=true) }}<p><a href="/posts">All posts</a></p>{% else %}<p class="empty">No pictures yet. {% if here_boorus %}Open a booru and add the first one.{% else %}<a href="/new-booru">Start the first booru.</a>{% endif %}</p>{% endif %}
+<section class="newest">
+{% if followed %}<h2>Newest from following</h2>
+<p><a href="/posts?q=in:here">Newest from every booru here</a></p>
+{% if posts %}{{ grid(posts, show_booru=true) }}<p><a href="/posts?q=in:following">More from following</a></p>{% else %}<p class="empty">Nothing to show from the boorus you follow yet.</p>{% endif %}
+{% else %}<h2>Newest pictures</h2>
+{% if posts %}{{ grid(posts, show_booru=true) }}<p><a href="/posts">All posts</a></p>{% else %}<p class="empty">No pictures yet. {% if here_boorus %}Open a booru and add the first one.{% else %}<a href="/new-booru">Start the first booru.</a>{% endif %}</p>{% endif %}{% endif %}
 </section>
 {% endblock %}

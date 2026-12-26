@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, aliased
 
 from .config import RATINGS, settings
 from .files import MEDIA_TYPES
-from .models import ArtistName, ArtistUnlink, Booru, Favourite, Flag, PoolPost, Post, PostTag, Tag, TagAlias, User
+from .models import ArtistName, ArtistUnlink, Booru, Favourite, Flag, Follow, PoolPost, Post, PostTag, Tag, TagAlias, User
 from .tags import PREFIXES, clean_name
 
 MOST_COUNTED = 10_000             # beyond this many results, we only say "more than"
@@ -30,6 +30,7 @@ class Query:
     either: list[str] = field(default_factory=list)
     where: list = field(default_factory=list)
     order: str = "new"
+    following: bool = False                         # in:following, only from boorus the person follows
     show_hidden: bool = False                       # status:flagged or status:hidden, for moderators
 
 
@@ -113,6 +114,8 @@ def _detail(word: str, value: str):
         child = aliased(Post)
         has = exists().where(child.parent_id == Post.id, child.status == "live")
         return has if value == "any" else ~has
+    if word == "in" and value == "here":                 # from this server's boorus, not those of others
+        return Post.booru_id.in_(select(Booru.id).where(Booru.local))
     if word == "status" and value == "flagged":
         return Post.id.in_(select(Flag.post_id).where(Flag.open))
     if word == "status" and value == "hidden":
@@ -132,6 +135,9 @@ def parse(text: str) -> Query:
         prefix, colon, value = word.partition(":")
         if colon and prefix == "order" and value in ORDERS:
             q.order = value
+            continue
+        if word == "in:following" and not sign:
+            q.following = True
             continue
         if colon and (condition := _detail(prefix, value)) is not None:
             q.where.append(~condition if sign == "-" else condition)
@@ -181,8 +187,13 @@ def build(db: Session, q: Query, booru: Booru | None, user: User | None, ratings
     from .boorus import moderates
     if not (q.show_hidden and booru is not None and moderates(db, user, booru)):
         query = query.where(Post.hidden.is_(False))         # hidden by flags: only its moderators look for them
+    follows = select(Follow.booru_id).where(Follow.user_id == (user.id if user else -1))
     if booru is not None:
         query = query.where(Post.booru_id == booru.id)
+        if q.following:
+            query = query.where(Post.booru_id.in_(follows))
+    elif q.following:                                       # those they chose, also ones that aren't listed
+        query = query.where(Post.booru_id.in_(follows.join(Booru, Booru.id == Follow.booru_id).where(Booru.deleted.is_(False))))
     else:
         query = query.where(Post.booru_id.in_(select(Booru.id).where(Booru.deleted.is_(False), Booru.listed)))
 

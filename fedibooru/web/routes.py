@@ -143,8 +143,9 @@ def logo(name: str, db: Session = Depends(get_db)):
 
 @router.get("/")
 def front(request: Request, user: User | None = Depends(current_user), db: Session = Depends(get_db)):
-    found, _ = search.find(db, "", None, user, size=18)
-    return render(request, "front.html", user, here_boorus=boorus.directory(db, True)[:12], followed=boorus.followed(db, user), posts=found)
+    followed = boorus.followed(db, user)
+    found, _ = search.find(db, "in:following" if followed else "", None, user, size=18)
+    return render(request, "front.html", user, here_boorus=boorus.directory(db, True)[:12], followed=followed, posts=found)
 
 
 @router.get("/posts")
