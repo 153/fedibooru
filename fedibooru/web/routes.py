@@ -991,13 +991,14 @@ def post_page(request: Request, handle: str, number: int, q: str = "", user: Use
     from .. import alike, artists
     moderator = boorus.moderates(db, user, booru)
     alikes = sum(1 for p, _ in alike.near(db, post) if (p.status == "live" or moderator) and p.rating in highest) if booru.local else 0
+    talk = comments.on(db, post, user)
     return render(request, "post.html", user, booru=booru, post=post, tags=found, typed=tags.typed(found), q=q, newer=newer, alikes=alikes,
                   by_artists=artists.by_line(db, post),
                   parent=parent if parent and parent.status == "live" and parent.rating in highest else None,
                   parent_number=parent.number if parent and parent.status != "removed" else None,
                   children=pools.children(db, post, highest), in_pools=in_pools,
                   pool_choices=[p for p, _ in pools.listed(db, booru)[:100]] if user and booru.local else [],
-                  older=older, comments=comments.on(db, post, user), favourite=posts.is_favourite(db, user, post),
+                  older=older, comments=talk, comment_votes=comments.votes_of(db, user, talk), favourite=posts.is_favourite(db, user, post),
                   my_vote=posts.vote_of(db, user, post), may_vote=posts.may_vote(booru, user),
                   on_page=user is not None and post.id in profiles.showcase_ids(user), flags=flags.open_on(db, post) if booru.local else [],
                   moderates=boorus.moderates(db, user, booru), can_remove=posts.can_remove(db, user, post), waiting=waiting,
@@ -1186,6 +1187,17 @@ def comment_at(request: Request, token: str, db: Session = Depends(get_db)) -> R
     if wants_activitypub(request.headers.get("accept")):
         return comment_response(row)
     return go(f"{row.post.path}#c{row.id}")
+
+
+@router.post("/b/{handle}/{number:int}/comments/{comment_id:int}/vote", dependencies=FORM)
+def vote_on_comment(request: Request, handle: str, number: int, comment_id: int, value: int = Form(0), q: str = Form(""),
+                    user: User = Depends(require_user), db: Session = Depends(get_db)):
+    post = post_at(request, db, user, handle, number)
+    row = db.get(Comment, comment_id)
+    if row is None or row.post_id != post.id or row.status == "removed":
+        raise HTTPException(404, "There's no such comment.")
+    comments.vote(db, user, row, value)
+    return go(link_to(post.path, q=q) + f"#c{row.id}")
 
 
 @router.post("/comments/{comment_id}/{action}", dependencies=FORM)

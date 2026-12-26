@@ -56,6 +56,7 @@ A `Group` with these besides the usual properties:
   "score": 4,
   "upVotes": 5,
   "downVotes": 1,
+  "commentVotes": [{"id": "https://example.org/comment/5", "upVotes": 2, "downVotes": 0}],
   "tagsLocked": false
 }
 ```
@@ -128,6 +129,9 @@ A sender that hears nothing sends the `Offer` again, waiting longer each time.
   `Dislike` of the post, as Lemmy sends it, is a down vote, and `Undo` of it takes the vote back. A `Like` stays a
   favourite, as Mastodon means it, wherever it comes from. A booru whose `remoteVotes` is `false` counts only votes from
   its own server, and ignores the rest.
+- **Vote on a comment:** the same, with the comment as `object`. Comments have no favourites, so a `Like` of one is an
+  up vote, and `Undo` of it takes the vote back. A post's `commentVotes` lists its comments that have votes, each with
+  `id`, `upVotes` and `downVotes`, and that's how the booru's copies learn their scores.
 - **Report:** `Flag` of the post. Fedibooru sends it from the server's own actor, without saying who reported.
 - **Taking something back:** `Delete` of one's own comment or post, sent to the booru.
 

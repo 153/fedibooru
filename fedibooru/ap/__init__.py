@@ -50,6 +50,7 @@ CONTEXT = [
         "remoteVotes": "fb:remoteVotes",
         "BooruVote": "fb:BooruVote",
         "vote": "fb:vote",
+        "commentVotes": "fb:commentVotes",
         "tagsLocked": "fb:tagsLocked",
         "booruComment": "fb:booruComment",
     },

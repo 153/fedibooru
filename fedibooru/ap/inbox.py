@@ -250,7 +250,7 @@ def _announced_removal(db: Session, ap_id: str, booru: Booru) -> None:
         posts.drop(db, post, "")
     comment = db.scalar(select(Comment).where(Comment.ap_id == ap_id))
     if comment is not None and comment.post.booru_id == booru.id:
-        comment.status, comment.text = "removed", ""
+        comments.clear(db, comment)
 
 
 def _post_answered(db: Session, obj: dict) -> Post | None:
@@ -323,6 +323,11 @@ def _on_undo(db: Session, activity: dict, signer: User) -> None:
         post = db.scalar(select(Post).where(Post.ap_id == about)) if about else None
         if post is not None and post.booru.local and posts.vote_of(db, signer, post) == -1:
             _voting(db, signer, post, 0, parse_time(activity.get("published")))
+    comment = db.scalar(select(Comment).where(Comment.ap_id == about)) if about and kind in ("Like", "Dislike") else None
+    if comment is not None and comment.post.booru.local \
+            and comments.votes_of(db, signer, [comment]).get(comment.id) == (1 if kind == "Like" else -1):
+        _voting(db, signer, comment, 0, parse_time(activity.get("published")))
+    if kind == "Dislike":
         return
     if kind != "Like":
         for row in db.scalars(select(Follow).join(Booru, Follow.booru_id == Booru.id).where(Follow.user_id == signer.id)).all():
@@ -335,27 +340,31 @@ def _on_undo(db: Session, activity: dict, signer: User) -> None:
 
 
 def _on_like(db: Session, activity: dict, signer: User) -> None:
-    post = db.scalar(select(Post).where(Post.ap_id == id_of(activity.get("object"))))
-    if post is None or not post.booru.local:
-        raise Ignored("not about a post here")
+    """A favourite for a post. Comments have no favourites, so there it's an up vote, as Lemmy means it."""
+    post = _local_target(db, activity)
+    if isinstance(post, Comment):
+        return _voting(db, signer, post, 1, parse_time(activity.get("published")) or utcnow())
     try:
         posts.favourite(db, signer, post, id_of(activity))
     except ServiceError as e:
         raise Ignored(e.message) from None
 
 
-def _voting(db: Session, signer: User, post: Post, value: int, when) -> None:
+def _voting(db: Session, signer: User, about: Post | Comment, value: int, when) -> None:
     try:
-        posts.vote(db, signer, post, value, when)
+        (comments if isinstance(about, Comment) else posts).vote(db, signer, about, value, when)
     except ServiceError as e:
         raise Ignored(e.message) from None
 
 
-def _local_post(db: Session, activity: dict) -> Post:
-    post = db.scalar(select(Post).where(Post.ap_id == id_of(activity.get("object"))))
-    if post is None or not post.booru.local:
-        raise Ignored("not about a post here")
-    return post
+def _local_target(db: Session, activity: dict) -> Post | Comment:
+    """The post, or the comment on one, in a booru here."""
+    about = id_of(activity.get("object"))
+    if (post := db.scalar(select(Post).where(Post.ap_id == about))) is not None and post.booru.local:
+        return post
+    if (comment := db.scalar(select(Comment).where(Comment.ap_id == about))) is not None and comment.post.booru.local:
+        return comment
+    raise Ignored("not about a post or comment here")
 
 
 def _on_vote(db: Session, activity: dict, signer: User) -> None:
@@ -363,12 +372,12 @@ def _on_vote(db: Session, activity: dict, signer: User) -> None:
     value = activity.get("vote")
     if type(value) is not int or value not in (-1, 0, 1):
         raise Ignored("a vote is 1, -1 or 0", 400)
-    _voting(db, signer, _local_post(db, activity), value, parse_time(activity.get("published")) or utcnow())
+    _voting(db, signer, _local_target(db, activity), value, parse_time(activity.get("published")) or utcnow())
 
 
 def _on_dislike(db: Session, activity: dict, signer: User) -> None:
     """Lemmy's down vote."""
-    _voting(db, signer, _local_post(db, activity), -1, parse_time(activity.get("published")) or utcnow())
+    _voting(db, signer, _local_target(db, activity), -1, parse_time(activity.get("published")) or utcnow())
 
 
 def _on_delete(db: Session, activity: dict, signer: User | Booru) -> None:

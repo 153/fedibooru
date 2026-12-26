@@ -2,7 +2,7 @@
 
 Status: 2026-12-22. Stage 1 (section 8) is built, with the differences listed in section 10. Stages 2 and 3 are built
 except for what section 8 marks **not built yet**. Beyond the stages, these are built too: related tags, random posts,
-Atom feeds, statistics, up and down votes, flags (asking in the open, with a reason, for a post to be removed), the
+Atom feeds, statistics, up and down votes on posts and comments, flags (asking in the open, with a reason, for a post to be removed), the
 moderation tools in section 6, people's own pages, direct messages (section 3) and artist pages (section 4). The flagship server,
 [fedibooru.net](https://fedibooru.net), is running. (Decided) How Lemmy and Fedibbs show a post hasn't been tried.
 

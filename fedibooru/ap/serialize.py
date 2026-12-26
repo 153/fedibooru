@@ -6,6 +6,7 @@ import html
 import re
 from urllib.parse import quote
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import tags, urls
@@ -15,6 +16,8 @@ from ..config import settings
 from ..models import Booru, Comment, Post, User
 from ..text import to_html
 from . import CONTEXT, PUBLIC, iso
+
+MOST_COMMENT_VOTES = 500
 
 
 def with_context(obj: dict) -> dict:
@@ -107,7 +110,10 @@ def post_object(db: Session, post: Post) -> dict:
         "number": post.number, "rating": post.rating, "booruTags": [{"name": t.name, "tagType": t.type} for t in found],
         "sourceUrl": post.source, "description": post.description, "sha256": post.sha256, "fileSize": post.size,
         "thumbnail": f"{urls.base()}/thumb/{post.id}", "uploader": uploader.ap_id if uploader and not uploader.deleted else None,
-        "favourites": post.fav_count, "score": post.score, "upVotes": post.up_votes, "downVotes": post.down_votes, "tagsLocked": post.tags_locked})
+        "favourites": post.fav_count, "score": post.score, "upVotes": post.up_votes, "downVotes": post.down_votes, "tagsLocked": post.tags_locked,
+        "commentVotes": [{"id": c.ap_id, "upVotes": c.up_votes, "downVotes": c.down_votes} for c in db.scalars(
+            select(Comment).where(Comment.post_id == post.id, Comment.status == "shown", (Comment.up_votes > 0) | (Comment.down_votes > 0))
+            .order_by(Comment.id.desc()).limit(MOST_COMMENT_VOTES))]})
 
 
 def comment_object(comment: Comment) -> dict:

@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from datetime import datetime
+
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from . import boorus, filters, ratelimit, urls
 from .config import settings
 from .errors import ServiceError
-from .models import Booru, Comment, Post, User
+from .models import Booru, Comment, CommentVote, Post, User, utcnow
 from .text import clean_text
 
 MOST = 5000
@@ -95,13 +97,61 @@ def remove(db: Session, user: User, comment: Comment, quiet: bool = False) -> No
     before = comment.status
     if before == "removed":
         return
-    comment.status, comment.text = "removed", ""
+    clear(db, comment)
     if booru.local:
         outbound.answer_comment(db, comment) if before == "held" else outbound.announce_comment_removal(db, comment)
         if not own and not quiet:
             boorus.log(db, booru, user, f"removed a comment on post {comment.post.number}")
     elif own:
         outbound.send_comment_removal(db, comment)
+    db.commit()
+    outbound.wake()
+
+
+def clear(db: Session, comment: Comment) -> None:
+    """Forget what it said, and the votes on it."""
+    comment.status, comment.text, comment.up_votes, comment.down_votes = "removed", "", 0, 0
+    db.execute(delete(CommentVote).where(CommentVote.comment_id == comment.id))
+
+
+def votes_of(db: Session, user: User | None, shown: list[Comment]) -> dict[int, int]:
+    """How this person voted on these comments."""
+    if user is None or not shown:
+        return {}
+    return dict(db.execute(select(CommentVote.comment_id, CommentVote.value).where(
+        CommentVote.user_id == user.id, CommentVote.comment_id.in_([c.id for c in shown]))).all())
+
+
+def vote(db: Session, user: User, comment: Comment, value: int, when: datetime | None = None) -> None:
+    """1 for up, -1 for down, 0 to take a vote back. It works as posts.vote does."""
+    from .ap import outbound
+    booru = comment.post.booru
+    if value not in (-1, 0, 1):
+        raise ServiceError("A vote is up (1), down (-1) or none (0).")
+    if comment.status != "shown" or comment.post.status != "live":
+        raise ServiceError("This comment isn't shown, so it can't be voted on.")
+    if comment.author_id == user.id:
+        raise ServiceError("You can't vote on your own comment.")
+    if not booru.remote_votes and not (booru.local and user.local):
+        raise ServiceError("This booru only counts votes from people on its own server.", 403)
+    boorus.may_take_part(db, user, booru)
+    row = db.get(CommentVote, (user.id, comment.id))
+    old = row.value if row else 0
+    if old == value or (row is not None and when is not None and row.created_at > when):
+        return
+    if wait := ratelimit.votes.wait((user.id,)):
+        raise ServiceError(f"That's many votes in a short time. Try again in {ratelimit.minutes(wait)}.", 429, wait)
+    ratelimit.votes.count((user.id,))
+    if row is None:
+        db.add(CommentVote(user_id=user.id, comment_id=comment.id, value=value, created_at=when or utcnow()))
+    elif value == 0:
+        db.delete(row)
+    else:
+        row.value, row.created_at = value, when or utcnow()
+    comment.up_votes = Comment.up_votes + (value == 1) - (old == 1)
+    comment.down_votes = Comment.down_votes + (value == -1) - (old == -1)
+    if user.local and not booru.local:
+        outbound.send_vote(db, user, booru, comment.ap_id, value)
     db.commit()
     outbound.wake()
 

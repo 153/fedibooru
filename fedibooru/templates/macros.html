@@ -57,3 +57,7 @@
   <span class="label">On the Fediverse</span>
   <code data-copy title="Click to copy">{{ booru.address }}</code>
 </div>{% endmacro %}
+
+{# What a comment says, closed if it's been voted down a lot. #}
+{% macro comment_text(c, booru) %}{% if c.folded %}<details class="folded"><summary>Voted down (score {{ c.score }}). Show comment</summary><div class="text">{{ c.text|text(booru.path) }}</div></details>
+{% else %}<div class="text">{{ c.text|text(booru.path) }}</div>{% endif %}{% endmacro %}

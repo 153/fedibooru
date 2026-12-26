@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from . import accounts, boorus, comments, posts, pools
 from .errors import ServiceError
-from .models import Booru, Comment, Flag, Pool, Post, TagChange, TagWiki, User, Vote
+from .models import Booru, Comment, CommentVote, Flag, Pool, Post, TagChange, TagWiki, User, Vote
 
 MOST = 2000                     # of each kind in one go; the rest are left for the next
 
@@ -80,6 +80,8 @@ def plan(db: Session, user: User, who: User, booru: Booru | None) -> Plan:
                                                    else Pool.booru_id.in_(select(Booru.id).where(Booru.local)))))
     out.votes = db.scalar(select(func.count()).select_from(Vote).join(Post, Vote.post_id == Post.id)
                           .where(scope, Vote.user_id == who.id)) or 0
+    out.votes += db.scalar(select(func.count()).select_from(CommentVote).join(Comment, CommentVote.comment_id == Comment.id)
+                           .join(Post, Comment.post_id == Post.id).where(scope, CommentVote.user_id == who.id)) or 0
     out.flags = db.scalar(select(func.count()).select_from(Flag).join(Post, Flag.post_id == Post.id)
                           .where(scope, Flag.user_id == who.id, Flag.open)) or 0
     out.more = len(out.posts) > MOST or len(out.comments) > MOST or len(out.tag_changes) > MOST
@@ -121,6 +123,14 @@ def carry_out(db: Session, user: User, who: User, booru: Booru | None, reason: s
             post.up_votes = max(post.up_votes - 1, 0)
         else:
             post.down_votes = max(post.down_votes - 1, 0)
+        db.delete(vote)
+    on_comments = (select(CommentVote, Comment).join(Comment, CommentVote.comment_id == Comment.id)
+                   .join(Post, Comment.post_id == Post.id).where(_in_scope(booru), CommentVote.user_id == who.id))
+    for vote, comment in db.execute(on_comments).all():
+        if vote.value == 1:
+            comment.up_votes = max(comment.up_votes - 1, 0)
+        else:
+            comment.down_votes = max(comment.down_votes - 1, 0)
         db.delete(vote)
     db.execute(delete(Flag).where(Flag.user_id == who.id, Flag.open, Flag.post_id.in_(select(Post.id).where(_in_scope(booru))))
                .execution_options(synchronize_session=False))

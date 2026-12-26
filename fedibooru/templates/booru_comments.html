@@ -1,11 +1,11 @@
-{% extends "base.html" %}{% from "macros.html" import person, when, pager %}
+{% extends "base.html" %}{% from "macros.html" import person, when, pager, comment_text %}
 {% block title %}Comments - {{ booru.title }}{% endblock %}
 {% block main %} class="narrow"{% endblock %}
 {% block content %}<h1>Comments</h1>
 {% for c in rows %}<div class="comment recent">
   <a class="thumb" href="{{ c.post.path }}#c{{ c.id }}"><img src="{{ c.post.thumb_src }}" alt="Post {{ c.post.number }}" loading="lazy"></a>
-  <div><p class="meta">{{ person(c.author) }} on <a href="{{ c.post.path }}#c{{ c.id }}">post {{ c.post.number }}</a>, {{ when(c.published_at) }}</p>
-  <div class="text">{{ c.text|text(booru.path) }}</div></div>
+  <div><p class="meta">{{ person(c.author) }} on <a href="{{ c.post.path }}#c{{ c.id }}">post {{ c.post.number }}</a>, {{ when(c.published_at) }}{% if c.up_votes or c.down_votes %}, score {{ c.score }}{% endif %}</p>
+  {{ comment_text(c, booru) }}</div>
 </div>{% else %}<p class="empty">No comments yet.</p>{% endfor %}
 {{ pager(booru.path ~ '/comments', page, total, size) }}
 {% endblock %}

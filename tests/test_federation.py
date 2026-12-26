@@ -444,6 +444,37 @@ def test_votes_travel(servers, ann, bob, eve):
     assert a.post("vote", 1)["score"] == 0
 
 
+def test_votes_on_comments_travel(servers, ann, bob, eve):
+    a, b, c = servers
+    ann.booru("cvote")
+    ann.upload("cvote", "cat")
+    there = f"cvote@{a.domain}"
+    bob.post(f"/b/{there}/follow", action="follow")
+    wait_for(lambda: a.sql("SELECT 1 FROM follows f JOIN boorus b ON b.id=f.booru_id WHERE b.name='cvote' AND f.user_id IN "
+                           "(SELECT id FROM users WHERE NOT local)"), "bob's follow")
+    bob.get(f"/b/{there}/1")
+    ann.post("/b/cvote/1/comment", text="Vote on me")
+    row = lambda server: server.sql("SELECT * FROM comments WHERE text='Vote on me'")
+    wait_for(lambda: row(b), "ann's comment on b")
+    here, copy = row(a)[0], row(b)[0]
+    assert bob.post(f"/b/{there}/1/comments/{copy['id']}/vote", value="1").status_code == 303
+    assert row(b)[0]["up_votes"] == 1                                        # the copy, at once
+    wait_for(lambda: row(a)[0]["up_votes"] == 1, "bob's vote on a")
+    like = {"id": f"{c.base}/likes/c1", "type": "Like", "actor": eve.id, "object": here["ap_id"]}
+    signed(eve.id, c, like, f"{a.base}/inbox")                               # Lemmy's up vote
+    assert row(a)[0]["up_votes"] == 2
+    note = httpx.get(f"{a.base}/b/cvote/1", headers=AP).json()
+    assert note["commentVotes"] == [{"id": here["ap_id"], "upVotes": 2, "downVotes": 0}]
+    b.sql("UPDATE posts SET fetched_at='2020-01-01 00:00:00.000000'")
+    b.sql("UPDATE boorus SET synced_at='2020-01-01 00:00:00.000000'")
+    bob.get(f"/b/{there}/1")
+    wait_for(lambda: row(b)[0]["up_votes"] == 2, "the score on b")
+    signed(eve.id, c, {"id": f"{c.base}/undo/c1", "type": "Undo", "actor": eve.id, "object": like}, f"{a.base}/inbox")
+    assert row(a)[0]["up_votes"] == 1
+    signed(eve.id, c, {"id": f"{c.base}/dislikes/c1", "type": "Dislike", "actor": eve.id, "object": here["ap_id"]}, f"{a.base}/inbox")
+    assert row(a)[0]["down_votes"] == 1
+
+
 def test_direct_messages_travel(servers, ann, bob, eve):
     a, b, c = servers
     assert ann.post(f"/messages/bob@{b.domain}", text="Hello from a").status_code == 303

@@ -1796,3 +1796,66 @@ def test_newest_from_following(ann, bob, guest):
     empty = ann.booru()
     bob.post(f"/b/{empty}/follow", action="follow")
     assert "Nothing to show from the boorus you follow yet." in bob.get("/")
+
+
+def test_votes_on_comments(admin, ann, bob, guest):
+    b = ann.booru()
+    one = ann.upload(b, "cat")
+    ann.post(f"{one}/comment", text="Lovely cat")
+    c = int(re.search(r'id="c(\d+)"', ann.get(one)).group(1))
+    vote = lambda who, value, status=303: who.post(f"{one}/comments/{c}/vote", page="/help", value=str(value))
+    assert "Vote this comment up" in bob.get(one) and "Vote this comment" not in ann.get(one) and "Vote this comment" not in guest.get(one)
+    r = vote(bob, 1)
+    assert r.status_code == 303 and r.headers["location"] == f"{one}#c{c}"
+    assert 'aria-pressed="true" title="Vote this comment up"' in bob.get(one) and "Score 1<" in guest.get(one)
+    assert vote(ann, 1).status_code == 400 and vote(bob, 5).status_code == 400                # not one's own
+    assert guest.c.post(f"{one}/comments/{c}/vote", data={"value": "1"}).status_code in (303, 403)
+    other = ann.upload(b, "dog")
+    assert bob.post(f"{other}/comments/{c}/vote", page="/help", value="1").status_code == 404
+    vote(bob, -1)
+    vote(admin, 1)
+    assert "score 0" in guest.get(f"/b/{b}/comments")
+    vote(bob, 0)
+    assert "Score 1<" in guest.get(one)
+    # Far enough down, it's folded.
+    from fedibooru.models import Comment
+    vote(admin, -1)
+    assert "Show comment" not in guest.get(one)
+    with SessionLocal() as db:
+        db.get(Comment, c).down_votes = 3
+        db.commit()
+    assert "Voted down (score -3). Show comment" in guest.get(one) and "Show comment" in guest.get(f"/b/{b}/comments")
+    # Cleaning up takes votes back, and so does removing the comment.
+    with SessionLocal() as db:
+        db.get(Comment, c).down_votes = 1
+        db.commit()
+    vote(bob, 1)
+    assert "1 vote" in ann.get(f"/b/{b}/cleanup?who={bob.name}")
+    ann.post(f"/b/{b}/cleanup?who={bob.name}", page=f"/b/{b}/cleanup?who={bob.name}", reason="Spam")
+    assert "Score -1<" in guest.get(one)
+    ann.post(f"/comments/{c}/remove", page=one)
+    assert vote(admin, 1).status_code == 404
+    with SessionLocal() as db:
+        from fedibooru.models import CommentVote
+        assert db.get(Comment, c).score == 0 and not db.scalar(select(CommentVote).where(CommentVote.comment_id == c))
+
+
+def test_comment_votes_go_with_the_voter_and_through_the_api(ann, bob, guest):
+    from fedibooru import accounts
+    from fedibooru.models import Comment
+    b = ann.booru()
+    one = ann.upload(b, "cat")
+    ann.post(f"{one}/comment", text="Lovely cat")
+    c = int(re.search(r'id="c(\d+)"', ann.get(one)).group(1))
+    bob.post("/settings/api-key", page="/settings")
+    auth = {"login": bob.name, "api_key": re.search(r"Your new API key is (\S+) ", bob.get("/settings")).group(1)}
+    votes = f"/b/{b}/comments/{c}/votes.json"
+    r = guest.c.post(votes, params=auth, data={"score": "up"})
+    assert r.status_code == 200 and (r.json()["score"], r.json()["up_score"]) == (1, 1)
+    assert guest.c.delete(votes, params=auth).json()["score"] == 0
+    assert guest.c.post(votes, params=auth, data={"score": "down"}).json()["down_score"] == -1
+    assert guest.c.post(f"/b/{b}/comments/{c}/votes.json", data={"score": "1"}).status_code in (401, 403)
+    with SessionLocal() as db:
+        accounts.forget(db, db.scalar(select(User).where(User.username == bob.name)))
+        db.commit()
+        assert db.get(Comment, c).down_votes == 0

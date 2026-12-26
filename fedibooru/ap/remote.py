@@ -422,6 +422,11 @@ def store_post(db: Session, booru: Booru, data: dict) -> Post | None:
     db.flush()
     if not new and not was_live:
         tags.count(db, post, 1)
+    if not new and isinstance(data.get("commentVotes"), list):     # its home has the last word, as on the post's own votes
+        votes = {id_of(v): v for v in data["commentVotes"][:1000] if isinstance(v, dict)}
+        for comment in db.scalars(select(Comment).where(Comment.post_id == post.id, Comment.status == "shown")):
+            v = votes.get(comment.ap_id, {})
+            comment.up_votes, comment.down_votes = _number(v.get("upVotes")), _number(v.get("downVotes"))
     has = {t.name: t.type for t in tags.of(db, post)}
     tags.take(db, post, [n for n in has if n not in names])
     tags.put(db, post, {n: t or "general" for n, t in names.items() if has.get(n) != (t or "general")}, retype=True)

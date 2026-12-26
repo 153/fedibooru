@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "macros.html" import tag_side, token, when, person, ratings, grid %}
+{% extends "base.html" %}{% from "macros.html" import tag_side, token, when, person, ratings, grid, comment_text %}
 {% block title %}Post {{ post.number }} - {{ booru.title }}{% endblock %}
 {% block head %}{% if not booru.local %}<link rel="canonical" href="{{ post.ap_id }}">{% endif %}{% endblock %}
 {% block main %} class="sided"{% endblock %}
@@ -98,8 +98,13 @@
   <section id="comments"><h2>Comments</h2>
   {% for c in comments %}<div class="comment" id="c{{ c.id }}">
     <p class="meta">{{ person(c.author) }}, {{ when(c.published_at) }}{% if c.status == 'held' %} <span class="mark">waiting for a moderator</span>{% elif c.status == 'sending' %} <span class="mark">on its way to {{ booru.domain }}</span>{% endif %}</p>
-    <div class="text">{{ c.text|text(booru.path) }}</div>
+    {{ comment_text(c, booru) }}
     <div class="actions">
+      {% if may_vote and c.status == 'shown' and post.status == 'live' and c.author_id != user.id %}{% set mine = comment_votes.get(c.id, 0) %}<form method="post" action="{{ post.path }}/comments/{{ c.id }}/vote" class="votes">{{ token(csrf) }}<input type="hidden" name="q" value="{{ q }}">
+        <button class="plain" name="value" value="{{ 0 if mine == 1 else 1 }}" aria-pressed="{{ 'true' if mine == 1 else 'false' }}" title="Vote this comment up">▲</button>
+        <span class="score" title="Score of this comment">{{ c.score }}</span>
+        <button class="plain" name="value" value="{{ 0 if mine == -1 else -1 }}" aria-pressed="{{ 'true' if mine == -1 else 'false' }}" title="Vote this comment down">▼</button></form>
+      {% elif c.up_votes or c.down_votes %}<span class="meta">Score {{ c.score }}</span>{% endif %}
       {% if c.status == 'held' and moderates %}<form method="post" action="/comments/{{ c.id }}/approve">{{ token(csrf) }}<button class="small">Approve</button></form>{% endif %}
       {% if user and (c.author_id == user.id or moderates or user.is_admin) %}<form method="post" action="/comments/{{ c.id }}/remove">{{ token(csrf) }}<button class="small plain">Remove</button></form>{% endif %}
       {% if not user or c.author_id != user.id %}<a href="{{ post.path }}/report?comment={{ c.id }}">Report</a>{% endif %}</div>

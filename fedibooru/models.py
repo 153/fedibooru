@@ -395,6 +395,9 @@ class Proposal(Base):
     post: Mapped[Post | None] = relationship()
 
 
+FOLD_AT = -3                       # a comment with this score or less is folded away
+
+
 class Comment(Base):
     __tablename__ = "comments"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -405,8 +408,28 @@ class Comment(Base):
     reply_to: Mapped[str | None]                                   # the ap_id of the comment it answers
     status: Mapped[str]                                            # shown, held, sending, refused, removed
     published_at: Mapped[datetime] = mapped_column(default=utcnow)
+    up_votes: Mapped[int] = mapped_column(default=0, server_default="0")
+    down_votes: Mapped[int] = mapped_column(default=0, server_default="0")
     post: Mapped[Post] = relationship()
     author: Mapped[User | None] = relationship()
+
+    @property
+    def score(self) -> int:
+        return self.up_votes - self.down_votes
+
+    @property
+    def folded(self) -> bool:
+        """Voted down so far that it's closed until someone opens it."""
+        return self.score <= FOLD_AT
+
+
+class CommentVote(Base):
+    """Up (1) or down (-1) on a comment. As with posts, votes are kept where they're cast and in the booru's home."""
+    __tablename__ = "comment_votes"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    comment_id: Mapped[int] = mapped_column(ForeignKey("comments.id"), primary_key=True, index=True)
+    value: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 class Favourite(Base):

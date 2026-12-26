@@ -341,7 +341,8 @@ def _number(value, what: str) -> int:
 def _comment_json(c: Comment) -> dict:
     return {"id": c.id, "post_id": c.post.number, "body": c.text, "creator_id": c.author_id,
             "creator_name": c.author.username if c.author else None, "created_at": _iso(c.published_at),
-            "is_deleted": c.status == "removed", "is_pending": c.status == "held"}
+            "is_deleted": c.status == "removed", "is_pending": c.status == "held",
+            "score": c.score, "up_score": c.up_votes, "down_score": -c.down_votes}
 
 
 def _flag_json(f: Flag) -> dict:
@@ -407,6 +408,32 @@ async def api_remove(request: Request, handle: str, number: int, user: User | No
     return JSONResponse(await run_in_threadpool(work))
 
 
+def _vote_in(request: Request, params) -> int:
+    score = str(_first(params, "score", default="1")).strip().lower()
+    value = 0 if request.method == "DELETE" else {"1": 1, "up": 1, "-1": -1, "down": -1}.get(score)
+    if value is None:
+        raise ServiceError("score is 1 (up) or -1 (down).")
+    return value
+
+
+@router.post("/b/{handle}/comments/{comment_id:int}/votes.json")
+@router.delete("/b/{handle}/comments/{comment_id:int}/votes.json")
+async def api_vote_on_comment(request: Request, handle: str, comment_id: int, user: User | None = Depends(api_user),
+                              db: Session = Depends(get_db)):
+    params = await _params(request)
+
+    def work():
+        me = _writer(user)
+        booru, comment = booru_at(request, db, me, handle), db.get(Comment, comment_id)
+        if comment is None or comment.post.booru_id != booru.id or comment.status == "removed":
+            raise ServiceError("There's no such comment.", 404)
+        post_at(request, db, me, handle, comment.post.number)       # only on posts they may see
+        comments.vote(db, me, comment, _vote_in(request, params))
+        db.refresh(comment)
+        return _comment_json(comment)
+    return JSONResponse(await run_in_threadpool(work))
+
+
 @router.post("/b/{handle}/posts/{number:int}/votes.json")
 @router.delete("/b/{handle}/posts/{number:int}/votes.json")
 async def api_vote(request: Request, handle: str, number: int, user: User | None = Depends(api_user), db: Session = Depends(get_db)):
@@ -415,10 +442,7 @@ async def api_vote(request: Request, handle: str, number: int, user: User | None
     def work():
         me = _writer(user)
         post = post_at(request, db, me, handle, number)
-        score = str(_first(params, "score", default="1")).strip().lower()
-        value = 0 if request.method == "DELETE" else {"1": 1, "up": 1, "-1": -1, "down": -1}.get(score)
-        if value is None:
-            raise ServiceError("score is 1 (up) or -1 (down).")
+        value = _vote_in(request, params)
         posts.vote(db, me, post, value)
         db.refresh(post)
         return {"post_id": post.number, "score": value, "post_score": post.score, "up_score": post.up_votes,

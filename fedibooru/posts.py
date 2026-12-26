@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from . import artists, boorus, files, filters, ratelimit, tags, urls
 from .config import RATINGS, settings
 from .errors import ServiceError
-from .models import BannedFile, Booru, Comment, Favourite, Flag, Post, PostTag, Proposal, Report, TagChange, User, Vote, utcnow
+from .models import BannedFile, Booru, Comment, CommentVote, Favourite, Flag, Post, PostTag, Proposal, Report, TagChange, User, Vote, utcnow
 from .text import clean_text, clean_url
 
 MAX_DESCRIPTION = 5000
@@ -400,7 +400,8 @@ def drop(db: Session, post: Post, reason: str) -> None:
     for statement in (delete(PostTag).where(PostTag.post_id == post.id), delete(Favourite).where(Favourite.post_id == post.id),
                       delete(Vote).where(Vote.post_id == post.id),
                       update(Flag).where(Flag.post_id == post.id, Flag.open).values(open=False, outcome="removed", resolved_at=utcnow()),
-                      update(Comment).where(Comment.post_id == post.id).values(status="removed", text=""),
+                      delete(CommentVote).where(CommentVote.comment_id.in_(select(Comment.id).where(Comment.post_id == post.id))),
+                      update(Comment).where(Comment.post_id == post.id).values(status="removed", text="", up_votes=0, down_votes=0),
                       update(Report).where(Report.post_id == post.id).values(open=False)):
         db.execute(statement)
     if post.booru.local:
@@ -532,7 +533,11 @@ def drop_favourites(db: Session, user: User) -> None:
         db.execute(update(Post).where(Post.id.in_(theirs)).values({column: func.max(getattr(Post, column) - 1, 0),
                                                                     "score": Post.score - value})
                    .execution_options(synchronize_session=False))
+        theirs = select(CommentVote.comment_id).where(CommentVote.user_id == user.id, CommentVote.value == value)
+        db.execute(update(Comment).where(Comment.id.in_(theirs)).values({column: func.max(getattr(Comment, column) - 1, 0)})
+                   .execution_options(synchronize_session=False))
     db.execute(delete(Vote).where(Vote.user_id == user.id))
+    db.execute(delete(CommentVote).where(CommentVote.user_id == user.id))
 
 
 # ---- votes ----------------------------------------------------------------------------------------------------
@@ -580,7 +585,7 @@ def vote(db: Session, user: User, post: Post, value: int, when: datetime | None 
     post.down_votes = Post.down_votes + (value == -1) - (old == -1)
     post.score = Post.score + value - old
     if user.local and not booru.local:
-        outbound.send_vote(db, user, post, value)
+        outbound.send_vote(db, user, booru, post.ap_id, value)
     db.commit()
     outbound.wake()
 
