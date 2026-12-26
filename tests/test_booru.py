@@ -1560,7 +1560,7 @@ def test_what_visitors_see(ann, guest):
     assert "Add to favourites" in mine and "Vote up" in mine and "to keep favourites" not in mine
     assert 'class="phone-only quick button"' in mine and 'class="phone-only quick"' in page     # Upload, or Log in
     front = guest.get("/")
-    assert "Find pictures by what" in front and "/about#how" in front and 'class="theme-look"' in front
+    assert "A networked picture board server" in front and "/about#how" in front and 'class="theme-look"' in front
     assert front.index("Boorus here") < front.index("Newest pictures") and ann.get("/").index("Boorus here") < ann.get("/").index("Newest from following")
     assert 'id="how"' in guest.get("/about") and 'href="/settings#look">Look' in ann.get("/")
     assert 'class="cards"' in guest.get("/help")

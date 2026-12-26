@@ -2,8 +2,9 @@
 {% block main %} class="sided home"{% endblock %}
 {% block content %}
 {% if not user %}<section class="welcome">
-  <h1>Find pictures by what's in them</h1>
-  <p>Every picture here is tagged, so you can search for just what you like, or look through the newest below. With an account you can keep favourites, add pictures, and start a board of your own.</p>
+  <h1>A networked picture board server</h1>
+  <p>{{ settings.name }} is a site for picture boards, called boorus. It's part of the fediverse, a decentralized network of sites whose members can follow and talk to each other.</p>
+  <p>Every picture is tagged, so you can search for just what you like. With an account you can keep favourites, add pictures, and start a booru of your own.</p>
   <p><a class="button" href="/posts">See every picture</a>{% if settings.open_signups %} <a class="button plain" href="/register">Sign up</a>{% endif %} <a href="/about#how">How this works</a></p>
 </section>{% endif %}
 {#- The boorus come first: at the side on a wide screen, above the pictures on a phone. -#}
