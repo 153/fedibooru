@@ -92,7 +92,8 @@ paths come first. Subdomains could be an option later, without changing anyone's
 - Lowercase, with `_` for spaces, separated by spaces when typed.
 - Each has a type with its own colour: general, artist, character, series or meta. Typing `artist:name` sets it.
 - **Aliases** (`kitty` becomes `cat`) and **implications** (`kitten` adds `cat`) are set by a booru's moderators, on
-  its Aliases page. Making one changes the posts that have the tag now, with an entry in each post's history. A search
+  its Aliases page. Members can suggest them, with a reason; others vote and discuss, and a moderator decides. Votes
+  only advise, as one bad alias can change thousands of posts. Suggestions stay on this server. Making one changes the posts that have the tag now, with an entry in each post's history. A search
   for an alias finds its tag, and suggestions show it as `kitty → cat`. Taking one away leaves posts as they are.
   Implications can chain but not go round in a circle. They apply in boorus here: posts copied from elsewhere keep the
   tags their home gave them.

@@ -93,6 +93,7 @@ main:has(details.bulk[open]) .grid .pick { display: block; } main:has(details.bu
 .text { overflow-wrap: anywhere; } .text p:last-child { margin-bottom: 0; }
 .panel { border: 1px solid var(--rule); background: var(--sheet); border-radius: 4px; padding: .6rem .9rem; margin: .75rem 0; } .panel summary { cursor: pointer; } .panel[open] summary { margin-bottom: .75rem; }
 .comment { border-top: 1px solid var(--rule); padding: .75rem 0; } .comment .meta { margin-bottom: .25rem; } .comment .actions { margin-top: .35rem; font-size: .9rem; }
+.suggestions li p { margin: .1rem 0; } .suggestion-votes { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .folded > summary { cursor: pointer; color: var(--faint); }
 .waiting { display: flex; gap: 1rem; padding: 1rem 0; border-top: 1px solid var(--rule); } .waiting img { max-width: 180px; max-height: 180px; }
 .rows li { padding: .55rem 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; } .rows p { margin: .2rem 0; }

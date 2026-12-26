@@ -4,6 +4,8 @@
 {% block content %}<h1 class="{{ 'tag-' ~ tag.type if tag }}">{{ tag_name|words }}</h1>
 <p class="meta">{% if tag %}{{ tag.type|capitalize }} tag, on <a href="{{ link_to(booru.catalog, q=tag_name) }}">{{ many(tag.count, 'post', 'posts') }}</a>{% else %}No posts have this tag yet{% endif %}
   {%- if aliases %}. Also written {{ aliases|map('words')|join(', ') }}{% endif %}.</p>
+{% if booru.local and not editing and (user or suggested) %}<p class="meta">{% for s in suggested %}Suggested {{ s.kind }}: <a href="{{ s.path }}">{{ s.first|words }} → {{ s.second|words }}</a>. {% endfor %}
+  {%- if user %}<a href="{{ link_to(booru.path ~ '/suggestions', first=tag_name) }}">Suggest an alias or implication</a>{% endif %}</p>{% endif %}
 {% if editing %}
 <form method="post" class="stack">{{ token(csrf) }}
   <label>About this tag <textarea name="text" rows="12" maxlength="20000">{{ page.text if page }}</textarea>

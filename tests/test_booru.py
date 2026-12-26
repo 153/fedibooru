@@ -1,6 +1,7 @@
 """One server, through its pages."""
 
 import hashlib
+import html
 import io
 import itertools
 import re
@@ -1859,3 +1860,98 @@ def test_comment_votes_go_with_the_voter_and_through_the_api(ann, bob, guest):
         accounts.forget(db, db.scalar(select(User).where(User.username == bob.name)))
         db.commit()
         assert db.get(Comment, c).down_votes == 0
+
+
+def suggest(who, b, kind, first, second, reason="They're the same thing"):
+    return who.post(f"/b/{b}/suggestions", page="/help", kind=kind, first=first, second=second, reason=reason)
+
+
+def test_suggested_aliases(admin, ann, bob, guest):
+    b = ann.booru()
+    post = ann.upload(b, "kitty")
+    ann.upload(b, "dog")
+    r = suggest(bob, b, "alias", "Kitty", "cat")
+    assert r.status_code == 303
+    path = r.headers["location"]
+    for first, second, reason, says in (("kitty", "cat", "Again", "suggested already"), ("x", "x", "Same", "alias for itself"),
+                                        ("a b", "c", "Two tags", "Give one tag"), ("puppy", "dog", "", "Say why")):
+        r = suggest(bob, b, "alias", first, second, reason)
+        assert r.status_code == 400 and says in r.text and f'value="{first}"' in r.text       # the form keeps what they typed
+    page = html.unescape(guest.get(path))
+    assert "They're the same thing" in page and "1 post now" in page and "Log in to vote" in page and "Turn down" not in page
+    assert "kitty → cat" in guest.get(f"/b/{b}/suggestions") and "Suggested alias" in guest.get(f"/b/{b}/wiki/kitty")
+    assert "See 1 suggestion<" in guest.get(f"/b/{b}/aliases")
+    # Votes and discussion; the votes decide nothing.
+    assert bob.post(f"{path}/vote", page="/help", value="1").status_code == 400                # not one's own
+    admin.post(f"{path}/vote", page="/help", value="1")
+    ann.post(f"{path}/vote", page="/help", value="-1")
+    assert "<strong>1</strong> for, <strong>1</strong> against" in guest.get(path)
+    ann.post(f"{path}/vote", page="/help", value="0")
+    assert "<strong>1</strong> for, <strong>0</strong> against" in guest.get(path) and load(post)[1] == ["kitty"]
+    bob.post(f"{path}/comment", page="/help", text="Nobody searches for kitty")
+    ann.post(f"{path}/comment", page="/help", text="Hmm")
+    talk = re.findall(r'id="c(\d+)"', guest.get(path))
+    assert len(talk) == 2 and "Nobody searches for kitty" in guest.get(path)
+    assert bob.post(f"{path}/comments/{talk[1]}/remove", page="/help").status_code == 403
+    ann.post(f"{path}/comments/{talk[0]}/remove", page="/help")
+    assert "Nobody searches" not in guest.get(path)
+    # A moderator decides, and bob is told.
+    assert "suggested." in ann.get("/reports") and "Approve and change 1 post" in ann.get(path)
+    bob.post(f"{path}/decide", page="/help", action="approve")
+    assert load(post)[1] == ["kitty"]
+    ann.post(f"{path}/decide", page="/help", action="approve", note="Good idea")
+    assert load(post)[1] == ["cat"] and "1 post was changed" in ann.get(path)
+    told = bob.get("/messages")
+    assert "approved the alias you suggested" in told and "They said: Good idea" in told
+    assert "suggested." not in ann.get("/reports") and "None waiting" in guest.get(f"/b/{b}/suggestions")
+    assert "Approved" in guest.get(f"/b/{b}/suggestions?closed=true")
+    assert bob.post(f"{path}/comment", page="/help", text="Thanks").status_code == 400         # it's over
+    other = ann.booru()
+    guest.get(path.replace(f"/b/{b}/", f"/b/{other}/"), 404)
+
+
+def test_suggested_implications(ann, bob, guest):
+    b = ann.booru()
+    ann.upload(b, "kitten")
+    ann.upload(b, "kitten cat")
+    path = suggest(bob, b, "implication", "kitten", "cat").headers["location"]
+    assert "1 post now" in guest.get(path)                                                     # the other has it already
+    ann.post(f"{path}/decide", page="/help", action="decline")
+    assert "Say why" in ann.get(path) and "None waiting" not in guest.get(f"/b/{b}/suggestions")
+    ann.post(f"{path}/decide", page="/help", action="decline", note="Too broad")
+    assert "Turned down by" in guest.get(path) and found(b, "cat") == [2]
+    assert "turned down the implication you suggested" in bob.get("/messages") and "Why: Too broad" in bob.get("/messages")
+    assert "turned down the suggested implication" in guest.get("/log")
+    # Taking one back, and one that a moderator makes themself.
+    mine = suggest(bob, b, "implication", "kitten", "cat").headers["location"]
+    bob.post(f"{mine}/decide", page="/help", action="withdraw")
+    assert "Taken back" in guest.get(mine)
+    again = suggest(bob, b, "implication", "kitten", "cat").headers["location"]
+    ann.post(f"/b/{b}/aliases", page=f"/b/{b}/aliases", action="implication", first="kitten", second="cat")
+    assert "Approved by" in guest.get(again) and found(b, "cat") == [2, 1]
+    # One that can't be made any more stays, and says why.
+    late = suggest(bob, b, "alias", "doggy", "dog").headers["location"]
+    ann.post(f"/b/{b}/aliases", page=f"/b/{b}/aliases", action="alias", first="dog", second="hound")
+    ann.post(f"{late}/decide", page="/help", action="approve")
+    page = ann.get(late)
+    assert "is itself an alias" in page and "Turn down" in page
+
+
+def test_who_may_suggest(admin, ann, bob, guest):
+    held = ann.booru(policy="review")
+    r = suggest(bob, held, "alias", "kitty", "cat")
+    assert r.status_code == 403 and "Once one has been approved" in r.text                      # newcomers are known first
+    ann.upload(held, "kitty")
+    path = suggest(ann, held, "alias", "kitty", "cat").headers["location"]
+    assert bob.post(f"{path}/vote", page="/help", value="1").status_code == 403
+    assert guest.c.post(f"{path}/vote", data={"value": "1"}).status_code in (303, 403)
+    b = ann.booru()
+    path = suggest(ann, b, "alias", "kitty", "cat").headers["location"]
+    spam = suggest(bob, b, "alias", "buy", "now", "Cheap things").headers["location"]
+    bob.post(f"{path}/vote", page="/help", value="1")
+    bob.post(f"{path}/comment", page="/help", text="buy now")
+    assert "3</strong> taken back" in re.sub(r"(\d+) suggested tag rules, or comments and votes on them,", r"\1", ann.get(f"/b/{b}/cleanup?who={bob.name}"))
+    ann.post(f"/b/{b}/cleanup?who={bob.name}", page=f"/b/{b}/cleanup?who={bob.name}", reason="Spam", stop_them="true")
+    page = guest.get(path)
+    assert "buy now" not in page and "<strong>0</strong> for" in page and "Turned down" in guest.get(spam)
+    assert suggest(bob, b, "alias", "x", "y").status_code == 403                                # banned

@@ -15,6 +15,7 @@
   {% if plan.wiki %}<li><strong>{{ many(plan.wiki|length, 'wiki page', 'wiki pages') }}</strong> put back as they were before them: {% for b, name, _ in plan.wiki[:20] %}<a href="{{ b.path }}/wiki/{{ name|urlencode }}">{{ name|words }}</a>{{ ', ' if not loop.last }}{% endfor %}</li>{% endif %}
   {% if plan.pools %}<li><strong>{{ many(plan.pools|length, 'pool', 'pools') }}</strong> they made deleted (the posts in them stay unless they're theirs)</li>{% endif %}
   {% if plan.votes %}<li><strong>{{ many(plan.votes, 'vote', 'votes') }}</strong> taken back</li>{% endif %}
+  {% if plan.suggestions %}<li><strong>{{ many(plan.suggestions, 'suggested tag rule, or comment or vote on one,', 'suggested tag rules, or comments and votes on them,') }}</strong> taken back</li>{% endif %}
   {% if plan.flags %}<li><strong>{{ many(plan.flags, 'open flag', 'open flags') }}</strong> withdrawn</li>{% endif %}
 </ul>
 {% if plan.more %}<p class="flash">There's more than can be done in one go. Run it again afterwards for the rest.</p>{% endif %}

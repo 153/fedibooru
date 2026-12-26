@@ -55,17 +55,37 @@ def _note(db: Session, user: User | None, post: Post, added: list[str], removed:
             outbound.announce_post(db, post)
 
 
+def check_alias(db: Session, booru: Booru, old: str, new: str) -> tuple[str, str]:
+    """The names as they're kept, if this alias can be made."""
+    old, new = check_names(old, new)
+    if was := db.scalar(select(TagAlias).where(TagAlias.booru_id == booru.id, TagAlias.old_name == old)):
+        raise ServiceError(f"“{old}” is already an alias for “{was.new_name}”.")
+    if further := tags.aliased(db, booru.id, [new]).get(new):
+        raise ServiceError(f"“{new}” is itself an alias for “{further}”. Use “{further}”.")
+    return old, new
+
+
+def check_implication(db: Session, booru: Booru, name: str, implies: str) -> tuple[str, str]:
+    name, implies = _name(name), _name(implies)
+    follow = tags.aliased(db, booru.id, [name, implies])
+    name, implies = follow.get(name, name), follow.get(implies, implies)
+    if name == implies:
+        raise ServiceError("A tag can't imply itself.")
+    if db.scalar(select(TagImplication.id).where(TagImplication.booru_id == booru.id, TagImplication.name == name,
+                                                 TagImplication.implies == implies)):
+        raise ServiceError(f"“{name}” already implies “{implies}”.")
+    if name in tags.implied(db, booru.id, [implies]):
+        raise ServiceError(f"“{implies}” already implies “{name}”, so this would go round in a circle.")
+    return name, implies
+
+
 def add_alias(db: Session, user: User | None, booru: Booru, old: str, new: str, moderated: bool = True) -> int:
     """Make `old` an alias for `new`. Returns how many posts were changed. `moderated`: False for the import, which
     the server's admin runs."""
     from .ap import outbound
     if moderated:
         boorus.must_moderate(db, user, booru)
-    old, new = check_names(old, new)
-    if was := db.scalar(select(TagAlias).where(TagAlias.booru_id == booru.id, TagAlias.old_name == old)):
-        raise ServiceError(f"“{old}” is already an alias for “{was.new_name}”.")
-    if further := tags.aliased(db, booru.id, [new]).get(new):
-        raise ServiceError(f"“{new}” is itself an alias for “{further}”. Use “{further}”.")
+    old, new = check_alias(db, booru, old, new)
     _too_many(db, TagAlias, booru)
     # Aliases that led to the old name lead to the new one, and implications move over.
     db.execute(update(TagAlias).where(TagAlias.booru_id == booru.id, TagAlias.new_name == old).values(new_name=new))
@@ -101,16 +121,7 @@ def add_implication(db: Session, user: User | None, booru: Booru, name: str, imp
     from .ap import outbound
     if moderated:
         boorus.must_moderate(db, user, booru)
-    name, implies = _name(name), _name(implies)
-    follow = tags.aliased(db, booru.id, [name, implies])
-    name, implies = follow.get(name, name), follow.get(implies, implies)
-    if name == implies:
-        raise ServiceError("A tag can't imply itself.")
-    if db.scalar(select(TagImplication.id).where(TagImplication.booru_id == booru.id, TagImplication.name == name,
-                                                 TagImplication.implies == implies)):
-        raise ServiceError(f"“{name}” already implies “{implies}”.")
-    if name in tags.implied(db, booru.id, [implies]):
-        raise ServiceError(f"“{implies}” already implies “{name}”, so this would go round in a circle.")
+    name, implies = check_implication(db, booru, name, implies)
     _too_many(db, TagImplication, booru)
     db.add(TagImplication(booru_id=booru.id, name=name, implies=implies, user_id=user.id if user else None))
     db.flush()

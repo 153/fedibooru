@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% from "macros.html" import token, person, when, pager %}
+{% block title %}Suggested aliases and implications - {{ booru.title }}{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<h1>Suggested aliases and implications</h1>
+<p>Anyone who can tag here can suggest one. Members vote and discuss, and a moderator decides. <a href="{{ booru.path }}/aliases">Those in use</a></p>
+{% if may_join %}<details class="panel" id="suggest"{% if form or problem %} open{% endif %}><summary>Suggest one</summary>
+{% if problem %}<p class="flash bad">{{ problem }}</p>{% endif %}
+<form method="post" action="{{ booru.path }}/suggestions" class="stack">{{ token(csrf) }}
+  <fieldset class="choices"><legend>What kind</legend>
+    <label><input type="radio" name="kind" value="alias"{% if not form or form.kind != 'implication' %} checked{% endif %}> Alias <span class="hint">Two names for one thing: <code>kitty</code> becomes <code>cat</code></span></label>
+    <label><input type="radio" name="kind" value="implication"{% if form and form.kind == 'implication' %} checked{% endif %}> Implication <span class="hint">One brings the other: <code>kitten</code> also gets <code>cat</code></span></label></fieldset>
+  <label>This tag <input name="first" value="{{ form.first if form }}" data-tags="list" data-booru="{{ booru.handle }}" autocapitalize="off" spellcheck="false" required></label>
+  <label>becomes, or also gets <input name="second" value="{{ form.second if form }}" data-tags="list" data-booru="{{ booru.handle }}" autocapitalize="off" spellcheck="false" required></label>
+  <label>Why <textarea name="reason" rows="3" maxlength="2000" required>{{ form.reason if form }}</textarea></label>
+  <button>Suggest it</button></form></details>
+{% elif not user %}<p><a href="/login?next={{ here|urlencode }}">Log in</a> to suggest one or vote.</p>
+{% elif problem %}<p class="flash bad">{{ problem }}</p>
+{% else %}<p class="hint">You can suggest and vote once a post or comment of yours has been approved here.</p>{% endif %}
+<p class="meta">{% if closed %}<a href="{{ booru.path }}/suggestions">Waiting</a> · <strong>Decided</strong>{% else %}<strong>Waiting</strong> · <a href="{{ booru.path }}/suggestions?closed=true">Decided</a>{% endif %}</p>
+{% if rows %}<ul class="rows suggestions">{% for s in rows %}<li><p><a href="{{ s.path }}">{{ s.first|words }} → {{ s.second|words }}</a> <span class="mark">{{ s.kind }}</span>{% if closed %} <span class="mark">{{ STATUS[s.status] }}</span>{% endif %}</p>
+  <p class="meta">{{ votes[s.id][0] }} for, {{ votes[s.id][1] }} against · {{ person(s.user) }}, {{ when(s.created_at) }}</p></li>{% endfor %}</ul>
+{% if total > size %}<nav class="pager" aria-label="Pages">{% if page > 1 %}<a href="?page={{ page - 1 }}{{ '&closed=true' if closed }}">Previous</a>{% endif %} <strong>{{ page }}</strong> {% if page * size < total %}<a href="?page={{ page + 1 }}{{ '&closed=true' if closed }}">Next</a>{% endif %}</nav>{% endif %}
+{% else %}<p class="empty">{{ 'None decided yet.' if closed else 'None waiting.' }}</p>{% endif %}
+{% endblock %}

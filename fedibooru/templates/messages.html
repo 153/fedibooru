@@ -16,8 +16,8 @@
 {% if told %}<h2 id="moderators">From moderators</h2>
 <ul class="rows notices">{% for n in told %}<li{% if not n.read_at %} class="unread"{% endif %}>
   {%- set where = n.booru.title if n.booru else 'A booru' %}
-  <p>{% if n.kind == 'turned_down' %}{{ where }} didn't take your post {{ n.post_number }}.{% else %}{{ where }} removed your post {{ n.post_number }}.{% endif %}
-    {% if n.reason %}<br><span class="reason">Why: {{ n.reason }}</span>{% endif %}</p>
+  <p>{% if n.suggestion %}{{ where }} {{ 'approved' if n.kind == 'suggestion_approved' else 'turned down' }} the {{ n.suggestion.kind }} you suggested: <a href="{{ n.suggestion.path }}">{{ n.suggestion.first|words }} → {{ n.suggestion.second|words }}</a>.{% elif n.kind == 'turned_down' %}{{ where }} didn't take your post {{ n.post_number }}.{% else %}{{ where }} removed your post {{ n.post_number }}.{% endif %}
+    {% if n.reason %}<br><span class="reason">{{ 'They said' if n.kind == 'suggestion_approved' else 'Why' }}: {{ n.reason }}</span>{% endif %}</p>
   <p class="meta">{{ when(n.created_at) }}{% if n.booru %} · <a href="{{ n.booru.path }}/about">{{ n.booru.title }}'s rules</a>{% endif %}{% if not n.read_at %} · <strong>new</strong>{% endif %}</p></li>{% endfor %}</ul>{% endif %}
 <h2 id="who-may">Who can write to you</h2>
 <form method="post" action="/messages/settings" class="stack">{{ token(csrf) }}

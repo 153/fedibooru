@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import aliases, boorus, comments, feeds, files, flags, pools, posts, stats, tagwiki, ratelimit, reports, search, tags, urls
+from .. import aliases, boorus, comments, feeds, files, flags, pools, posts, stats, tagwiki, ratelimit, reports, search, suggestions, tags, urls
 from ..accounts import find_handle
 from ..ap import remote, serialize, wants_activitypub
 from ..ap.remote import FetchError
@@ -370,7 +370,8 @@ def wiki_page(request: Request, handle: str, name: str, edit: bool = False, user
     found = db.scalar(select(Tag).where(Tag.booru_id == booru.id, Tag.name == tag))
     return render(request, "wiki.html", user, booru=booru, tag_name=tag, tag=found, page=tagwiki.page(db, booru, tag),
                   editing=edit and may_edit, may_edit=may_edit, related=tagwiki.related(db, booru, [tag]),
-                  aliases=list(db.scalars(select(TagAlias.old_name).where(TagAlias.booru_id == booru.id, TagAlias.new_name == tag))))
+                  aliases=list(db.scalars(select(TagAlias.old_name).where(TagAlias.booru_id == booru.id, TagAlias.new_name == tag))),
+                  suggested=suggestions.about(db, booru, tag))
 
 
 @router.post("/b/{handle}/wiki/{name}", dependencies=FORM)
@@ -523,7 +524,7 @@ def aliases_page(request: Request, handle: str, user: User | None = Depends(curr
     booru = booru_at(request, db, user, handle)
     found_aliases, found_implications = aliases.lists(db, booru)
     return render(request, "aliases.html", user, booru=booru, aliases=found_aliases, implications=found_implications,
-                  moderates=boorus.moderates(db, user, booru))
+                  suggested=suggestions.count(db, [booru.id]), moderates=boorus.moderates(db, user, booru))
 
 
 @router.post("/b/{handle}/aliases", dependencies=FORM)
@@ -533,9 +534,11 @@ def aliases_change(request: Request, handle: str, action: str = Form(""), first:
     try:
         if action == "alias":
             moved = aliases.add_alias(db, user, booru, first, second)
+            suggestions.made(db, user, booru, "alias", first, second)
             flash(request, f"Saved. {moved} {'post was' if moved == 1 else 'posts were'} changed." if moved else "Saved.")
         elif action == "implication":
             changed = aliases.add_implication(db, user, booru, first, second)
+            suggestions.made(db, user, booru, "implication", first, second)
             flash(request, f"Saved. {changed} {'post was' if changed == 1 else 'posts were'} changed." if changed else "Saved.")
         elif action in ("unalias", "unimply"):
             aliases.remove(db, user, booru, "alias" if action == "unalias" else "implication", rule)
@@ -544,6 +547,98 @@ def aliases_change(request: Request, handle: str, action: str = Form(""), first:
         db.rollback()
         flash(request, e.message, "bad")
     return go(f"{booru.path}/aliases#{'implications' if action in ('implication', 'unimply') else 'aliases'}")
+
+
+SUGGESTION_STATUS = {"approved": "Approved", "declined": "Turned down", "withdrawn": "Taken back"}
+
+
+def _suggestions_page(request: Request, db: Session, user: User | None, booru: Booru, closed: bool = False, page: int = 1, form: dict | None = None,
+                      problem: str = "", status: int = 200):
+    if not booru.local:
+        raise ServiceError("Suggestions are only for boorus on this server.", 404)
+    rows, total = suggestions.listed(db, booru, closed, page)
+    return render(request, "suggestions.html", user, status=status, booru=booru, rows=rows, total=total, page=page, size=suggestions.PER_PAGE,
+                  closed=closed, votes=suggestions.tallies(db, rows), may_join=suggestions.may_join(db, user, booru), form=form,
+                  problem=problem, STATUS=SUGGESTION_STATUS)
+
+
+@router.get("/b/{handle}/suggestions")
+def suggestions_page(request: Request, handle: str, closed: bool = False, page: int = 1, first: str = "",
+                     user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    form = {"kind": "alias", "first": first[:200], "second": "", "reason": ""} if first else None
+    return _suggestions_page(request, db, user, booru_at(request, db, user, handle), closed, min(max(page, 1), 10_000), form)
+
+
+@router.post("/b/{handle}/suggestions", dependencies=FORM)
+def suggest(request: Request, handle: str, kind: str = Form(""), first: str = Form(""), second: str = Form(""), reason: str = Form(""),
+            user: User = Depends(require_user), db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    try:
+        made = suggestions.add(db, user, booru, kind, first, second, reason)
+    except ServiceError as e:
+        db.rollback()
+        return _suggestions_page(request, db, user, booru, form={"kind": kind, "first": first, "second": second, "reason": reason},
+                                 problem=e.message, status=e.status)
+    flash(request, "Suggested. You'll be told what the moderators decide.")
+    return go(made.path)
+
+
+@router.get("/b/{handle}/suggestions/{suggestion_id:int}")
+def suggestion_page(request: Request, handle: str, suggestion_id: int, user: User | None = Depends(current_user), db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    row = suggestions.get(db, booru, suggestion_id)
+    waits = row.status == "open"
+    q = row.first + (f" -{row.second}" if row.kind == "implication" else "")
+    return render(request, "suggestion.html", user, booru=booru, s=row, votes=suggestions.tallies(db, [row])[row.id],
+                  my_vote=suggestions.vote_of(db, user, row), talk=suggestions.comments_on(db, row), STATUS=SUGGESTION_STATUS,
+                  changes=suggestions.would_change(db, row) if waits else 0, examples=search.find(db, q, booru, user, size=6)[0] if waits else [],
+                  may_join=suggestions.may_join(db, user, booru), may_discuss=suggestions.may_discuss(db, user, row),
+                  moderates=boorus.moderates(db, user, booru))
+
+
+@router.post("/b/{handle}/suggestions/{suggestion_id:int}/vote", dependencies=FORM)
+def vote_on_suggestion(request: Request, handle: str, suggestion_id: int, value: int = Form(0), user: User = Depends(require_user),
+                       db: Session = Depends(get_db)):
+    row = suggestions.get(db, booru_at(request, db, user, handle), suggestion_id)
+    suggestions.vote(db, user, row, value)
+    return go(row.path)
+
+
+@router.post("/b/{handle}/suggestions/{suggestion_id:int}/comment", dependencies=FORM)
+def discuss_suggestion(request: Request, handle: str, suggestion_id: int, text: str = Form(""), user: User = Depends(require_user),
+                       db: Session = Depends(get_db)):
+    row = suggestions.get(db, booru_at(request, db, user, handle), suggestion_id)
+    return go(f"{row.path}#c{suggestions.comment(db, user, row, text).id}")
+
+
+@router.post("/b/{handle}/suggestions/{suggestion_id:int}/comments/{comment_id:int}/remove", dependencies=FORM)
+def remove_suggestion_comment(request: Request, handle: str, suggestion_id: int, comment_id: int, user: User = Depends(require_user),
+                              db: Session = Depends(get_db)):
+    row = suggestions.get(db, booru_at(request, db, user, handle), suggestion_id)
+    suggestions.remove_comment(db, user, row, comment_id)
+    return go(f"{row.path}#comments")
+
+
+@router.post("/b/{handle}/suggestions/{suggestion_id:int}/decide", dependencies=FORM)
+def decide_suggestion(request: Request, handle: str, suggestion_id: int, action: str = Form(""), note: str = Form(""),
+                      user: User = Depends(require_user), db: Session = Depends(get_db)):
+    booru = booru_at(request, db, user, handle)
+    row = suggestions.get(db, booru, suggestion_id)
+    path = row.path
+    try:
+        if action == "approve":
+            changed = suggestions.approve(db, user, row, note)
+            flash(request, "Approved." + (f" {changed} {'post was' if changed == 1 else 'posts were'} changed." if changed else ""))
+        elif action == "decline":
+            suggestions.decline(db, user, row, note)
+            flash(request, "Turned down.")
+        elif action == "withdraw":
+            suggestions.withdraw(db, user, row)
+            flash(request, "Taken back.")
+    except ServiceError as e:
+        db.rollback()
+        flash(request, e.message, "bad")
+    return go(path)
 
 
 @router.get("/b/{handle}/tags")

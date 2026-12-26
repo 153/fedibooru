@@ -1,5 +1,5 @@
-"""What waits for a moderator or admin, all in one place: pictures and comments to approve, flags, reports, and for
-admins, claims to be an artist and reported messages."""
+"""What waits for a moderator or admin, all in one place: pictures and comments to approve, flags,
+suggested aliases and implications, reports, and for admins, claims to be an artist and reported messages."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import flags, reports
+from . import flags, reports, suggestions
 from .models import ArtistClaim, Booru, Comment, Message, Post, Role, User
 
 SHOWN = 8            # waiting pictures shown for each booru
@@ -20,11 +20,12 @@ class Waiting:
     comments: int = 0
     flags: int = 0
     alike: int = 0                   # pairs of pictures that look very alike
+    suggestions: int = 0             # aliases and implications that members ask for
     first: list[Post] = field(default_factory=list)
 
     @property
     def total(self) -> int:
-        return self.pictures + self.comments + self.flags + self.alike
+        return self.pictures + self.comments + self.flags + self.alike + self.suggestions
 
 
 @dataclass
@@ -62,7 +63,7 @@ def count(db: Session, user: User) -> int:
                       .where(Comment.status == "held", Post.booru_id.in_(mine))) or 0
     from . import alike
     pairs = sum(alike.count(db, mine).values())
-    return held + len(reports.waiting(db, user)) + len(flags.waiting(db, mine)) + pairs + sum(_admin_counts(db, user))
+    return held + len(reports.waiting(db, user)) + len(flags.waiting(db, mine)) + pairs + suggestions.count(db, mine) + sum(_admin_counts(db, user))
 
 
 def of(db: Session, user: User) -> Needs:
@@ -76,6 +77,7 @@ def of(db: Session, user: User) -> Needs:
                                        .where(Post.booru_id == booru.id, Comment.status == "held")) or 0,
                     flags=len(flags.waiting(db, [booru.id])),
                     alike=alike.count(db, [booru.id]).get(booru.id, 0),
+                    suggestions=suggestions.count(db, [booru.id]),
                     first=list(db.scalars(held.order_by(Post.id).limit(SHOWN))))
         (busy if w.total else quiet).append(w if w.total else booru)
     claims, messages = _admin_counts(db, user)

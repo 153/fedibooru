@@ -318,6 +318,50 @@ class TagImplication(Base):
     user: Mapped[User | None] = relationship()
 
 
+class TagSuggestion(Base):
+    """An alias or implication that a member asks for, with a reason. A moderator decides: see suggestions.py."""
+    __tablename__ = "tag_suggestions"
+    __table_args__ = (Index("ix_tag_suggestions_booru", "booru_id", "status"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booru_id: Mapped[int] = mapped_column(ForeignKey("boorus.id"))
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    kind: Mapped[str]                                              # alias, implication
+    first: Mapped[str]
+    second: Mapped[str]
+    reason: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(default="open")            # open, approved, declined, withdrawn
+    note: Mapped[str] = mapped_column(Text, default="")            # the moderator's reason
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    booru: Mapped[Booru] = relationship()
+    user: Mapped[User | None] = relationship(foreign_keys=[user_id])
+    decided_by: Mapped[User | None] = relationship(foreign_keys=[decided_by_id])
+
+    @property
+    def path(self) -> str:
+        return f"{self.booru.path}/suggestions/{self.id}"
+
+
+class SuggestionVote(Base):
+    """For (1) or against (-1). It advises the moderators, and decides nothing by itself."""
+    __tablename__ = "suggestion_votes"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    suggestion_id: Mapped[int] = mapped_column(ForeignKey("tag_suggestions.id"), primary_key=True, index=True)
+    value: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class SuggestionComment(Base):
+    __tablename__ = "suggestion_comments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    suggestion_id: Mapped[int] = mapped_column(ForeignKey("tag_suggestions.id"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    user: Mapped[User | None] = relationship()
+
+
 class Pool(Base):
     """An ordered set of posts in a booru here, such as a comic's pages."""
     __tablename__ = "pools"
@@ -679,18 +723,20 @@ class Delivery(Base):
 
 
 class Notice(Base):
-    """Word from a booru's moderators to someone here: their post was turned down or removed, and why. Which moderator
-    isn't said."""
+    """Word from a booru's moderators to someone here: their post was turned down or removed, and why (which moderator
+    isn't said), or what became of the alias or implication they suggested."""
     __tablename__ = "notices"
     __table_args__ = (Index("ix_notices_user", "user_id", "id"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     booru_id: Mapped[int | None] = mapped_column(ForeignKey("boorus.id"))
-    kind: Mapped[str]                                              # turned_down, removed
+    kind: Mapped[str]                                              # turned_down, removed, suggestion_approved, suggestion_declined
     post_number: Mapped[int | None]
+    suggestion_id: Mapped[int | None] = mapped_column(ForeignKey("tag_suggestions.id"))
     reason: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     read_at: Mapped[datetime | None]
+    suggestion: Mapped[TagSuggestion | None] = relationship()
     booru: Mapped[Booru | None] = relationship()
 
 

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from . import accounts, boorus, comments, posts, pools
+from . import accounts, boorus, comments, posts, pools, suggestions
 from .errors import ServiceError
 from .models import Booru, Comment, CommentVote, Flag, Pool, Post, TagChange, TagWiki, User, Vote
 
@@ -30,11 +30,13 @@ class Plan:
     pools: list[Pool] = field(default_factory=list)
     votes: int = 0
     flags: int = 0
+    suggestions: int = 0                           # of aliases and implications, with comments and votes on them
     more: bool = False                             # there's more than one go can do
 
     @property
     def empty(self) -> bool:
-        return not (self.posts or self.comments or self.tag_changes or self.wiki or self.pools or self.votes or self.flags)
+        return not (self.posts or self.comments or self.tag_changes or self.wiki or self.pools or self.votes or self.flags
+                    or self.suggestions)
 
 
 def _in_scope(booru: Booru | None):
@@ -84,6 +86,7 @@ def plan(db: Session, user: User, who: User, booru: Booru | None) -> Plan:
                            .join(Post, Comment.post_id == Post.id).where(scope, CommentVote.user_id == who.id)) or 0
     out.flags = db.scalar(select(func.count()).select_from(Flag).join(Post, Flag.post_id == Post.id)
                           .where(scope, Flag.user_id == who.id, Flag.open)) or 0
+    out.suggestions = suggestions.left_by(db, who, booru)
     out.more = len(out.posts) > MOST or len(out.comments) > MOST or len(out.tag_changes) > MOST
     out.posts, out.comments, out.tag_changes = out.posts[:MOST], out.comments[:MOST], out.tag_changes[:MOST]
     return out
@@ -134,9 +137,11 @@ def carry_out(db: Session, user: User, who: User, booru: Booru | None, reason: s
         db.delete(vote)
     db.execute(delete(Flag).where(Flag.user_id == who.id, Flag.open, Flag.post_id.in_(select(Post.id).where(_in_scope(booru))))
                .execution_options(synchronize_session=False))
+    suggestions.clean_up(db, user, who, booru)
     said = [f"{n} {what}" for n, what in ((len(done.posts), "posts"), (len(done.comments), "comments"),
                                          (len(done.tag_changes), "tag changes undone"), (len(done.wiki), "wiki pages put back"),
-                                         (len(done.pools), "pools"), (done.votes, "votes"), (done.flags, "flags")) if n]
+                                         (len(done.pools), "pools"), (done.votes, "votes"), (done.flags, "flags"),
+                                         (done.suggestions, "suggestions, or comments and votes on them")) if n]
     boorus.log(db, booru, user, f"cleaned up after {who.handle}: " + (", ".join(said) or "nothing to remove")
                + (f" ({reason})" if reason != "Cleaned up after." else ""))
     db.commit()

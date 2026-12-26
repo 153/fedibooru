@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% from "macros.html" import token, person, when, grid %}
+{% block title %}{{ s.first|words }} → {{ s.second|words }} - {{ booru.title }}{% endblock %}
+{% block main %} class="narrow"{% endblock %}
+{% block content %}<p class="meta"><a href="{{ booru.path }}/suggestions">All suggestions</a></p>
+<h1>{{ s.first|words }} → {{ s.second|words }}</h1>
+<p>{% if s.kind == 'alias' %}Suggested alias: <strong>{{ s.first|words }}</strong> would always be written as <strong>{{ s.second|words }}</strong>.{% else %}Suggested implication: posts with <strong>{{ s.first|words }}</strong> would get <strong>{{ s.second|words }}</strong> too.{% endif %}
+  About these tags: <a href="{{ booru.path }}/wiki/{{ s.first|urlencode }}">{{ s.first|words }}</a>, <a href="{{ booru.path }}/wiki/{{ s.second|urlencode }}">{{ s.second|words }}</a></p>
+{% if s.status != 'open' %}<div class="flash">{{ STATUS[s.status] }}{% if s.status != 'withdrawn' and s.decided_by %} by {{ person(s.decided_by) }}{% endif %}, {{ when(s.decided_at) }}.{% if s.note %} {{ s.note }}{% endif %}</div>{% endif %}
+{% if s.reason %}<div class="text">{{ s.reason|text(booru.path) }}</div>{% endif %}
+<p class="meta">Suggested by {{ person(s.user) }}, {{ when(s.created_at) }}</p>
+<div class="actions suggestion-votes"><span><strong>{{ votes[0] }}</strong> for, <strong>{{ votes[1] }}</strong> against</span>
+{% if s.status == 'open' and may_join and s.user_id != user.id %}<form method="post" action="{{ s.path }}/vote" class="inline">{{ token(csrf) }}
+  <button class="small{{ ' plain' if my_vote != 1 }}" name="value" value="{{ 0 if my_vote == 1 else 1 }}" aria-pressed="{{ 'true' if my_vote == 1 else 'false' }}">For</button>
+  <button class="small{{ ' plain' if my_vote != -1 }}" name="value" value="{{ 0 if my_vote == -1 else -1 }}" aria-pressed="{{ 'true' if my_vote == -1 else 'false' }}">Against</button></form>
+{% elif s.status == 'open' and not user %}<a href="/login?next={{ here|urlencode }}">Log in to vote</a>{% endif %}
+{% if s.status == 'open' and user and s.user_id == user.id %}<form method="post" action="{{ s.path }}/decide" class="inline">{{ token(csrf) }}<button class="small plain" name="action" value="withdraw">Take it back</button></form>{% endif %}</div>
+{% if s.status == 'open' %}<h2>What it would change</h2>
+<p>{% if changes %}{{ many(changes, 'post', 'posts') }} now, and every post tagged <strong>{{ s.first|words }}</strong> from then on.{% else %}No posts now, only those tagged <strong>{{ s.first|words }}</strong> from then on.{% endif %}</p>
+{% if examples %}{{ grid(examples) }}{% endif %}
+{% if moderates %}<form method="post" action="{{ s.path }}/decide" class="stack panel">{{ token(csrf) }}
+  <label>Your reason <input name="note" maxlength="500"><span class="hint">Needed to turn it down. Whoever suggested it is told.</span></label>
+  <p><button name="action" value="approve">Approve{% if changes %} and change {{ many(changes, 'post', 'posts') }}{% endif %}</button>
+    <button class="plain" name="action" value="decline">Turn down</button></p>
+  <p class="hint">Taking it away later doesn't put the posts' old tags back.</p></form>{% endif %}{% endif %}
+<section id="comments"><h2>Discussion</h2>
+{% for c in talk %}<div class="comment" id="c{{ c.id }}"><p class="meta">{{ person(c.user) }}, {{ when(c.created_at) }}</p><div class="text">{{ c.text|text(booru.path) }}</div>
+  {% if user and (c.user_id == user.id or moderates) %}<div class="actions"><form method="post" action="{{ s.path }}/comments/{{ c.id }}/remove">{{ token(csrf) }}<button class="small plain">Remove</button></form></div>{% endif %}</div>
+{% else %}<p class="empty">Nobody has said anything yet.</p>{% endfor %}
+{% if may_discuss %}<form method="post" action="{{ s.path }}/comment" class="stack">{{ token(csrf) }}<label>Your comment <textarea name="text" rows="3" maxlength="2000" required></textarea></label><button>Post comment</button></form>{% endif %}
+</section>
+{% endblock %}
